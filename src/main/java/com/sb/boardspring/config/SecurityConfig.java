@@ -20,6 +20,8 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/posts/**").permitAll()
                         .requestMatchers("/api/users/signup" , "/api/users/login").permitAll()
                         //.anyRequest().authenticated()
                         .anyRequest().permitAll()
@@ -35,7 +37,9 @@ public class SecurityConfig {
 
         config.setAllowedOrigins(List.of(
             "http://localhost:5173",
-            "https://boardspring.vercel.app"
+            "https://boardspring.vercel.app",
+            "https://*.vercel.app"
+            
         ));
 
         config.setAllowedMethods(List.of(
