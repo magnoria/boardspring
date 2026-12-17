@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams , useNavigate, Link } from "react-router-dom";
 import { apiFetch } from "../api/auth";
 import LinkifiedText from "../components/LinkifiedText";
+import CommentSection from "../components/CommentSection";
 
 
 function PostDetailPage(){
@@ -61,6 +62,7 @@ function PostDetailPage(){
     // })
 
     return (
+      <>
        <div className="post-item">
   <h1 >{post.title}</h1>
   <p className="post-content"><LinkifiedText text={post.content} /></p>
@@ -87,6 +89,8 @@ function PostDetailPage(){
     )}
   </div>
 </div>
+      <CommentSection postId={post.id} />
+      </>
   )
 
 }

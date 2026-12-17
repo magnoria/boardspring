@@ -10,6 +10,8 @@ import NoticePage from './pages/NoticePage'
 import NoticeDetailPage from './pages/NoticeDetailPage'
 import NoticeFormPage from './pages/NoticeFormPage'
 import AdminUsersPage from './pages/AdminUsersPage'
+import AdminFilesPage from './pages/AdminFilesPage';
+import AdminActivityPage from './pages/AdminActivityPage';
 import AboutPage from './pages/AboutPage'
 
 
@@ -28,6 +30,8 @@ function App(){
         <Route path="/notices/:id" element={<NoticeDetailPage />} />
         <Route path="/notices/:id/edit" element={<NoticeFormPage />} />
         <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/files" element={<AdminFilesPage />} />
+        <Route path="/admin/activity" element={<AdminActivityPage />} />
         <Route path="/about" element={<AboutPage />} />
       </Routes>
     </Laout>

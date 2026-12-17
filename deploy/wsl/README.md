@@ -67,6 +67,7 @@
 | `vercel-deploy.ps1` | (Windows) 화면을 Vercel 연습 프로젝트에 배포 (→ 11장) | 터널 주소가 바뀔 때마다 |
 | `sql/2026-12-17_user_approval.sql` | users 표에 role·status·created_at 칸 추가 (→ 12장) | 한 번 (적용 완료) |
 | `sql/make-admin.sql` | 이메일로 관리자 지정 (→ 12장) | 관리자를 만들 때 |
+| `sql/2026-12-18_comments_activity_logs.sql` | 댓글·활동 기록 표 (→ 23·24장) | 한 번 (적용 완료) |
 
 프로젝트 쪽에 추가된 것:
 - `src/main/resources/application-prod.properties` — 서버용 설정. 값은 `${DB_PASSWORD}`처럼 **환경변수 이름만** 적혀 있다.
@@ -933,3 +934,260 @@ SQL 을 먼저 넣는 이유: 새 API 가 켜지자마자 `notices` 테이블을
 
 예전 커밋 안의 값은 그대로 남는다. 기록에서 지우려면 `git filter-repo` 로 **기록을 다시 쓰고 강제 push** 해야 해서 위험하고 번거롭다.
 실무에서도 먼저 하는 일은 **값을 바꿔서 새어 나간 값을 쓸모없게 만드는 것**이다. 위 교체가 끝나면 기록 속 값은 더 이상 아무것도 열지 못한다.
+
+---
+
+# 10부. 관리자 전용 파일함
+
+## 21. 관리자만 올리고 받는 파일 보관함
+
+메뉴: 관리자로 로그인 → 왼쪽 **관리자 › 🗂️ 파일함** (`/admin/files`).
+일반 회원·체험 계정·방문자에게는 메뉴가 안 보이고, 주소를 직접 쳐도 "관리자만 볼 수 있는 페이지", API 는 403.
+
+### 21-1. 구조
+
+```txt
+ 브라우저 ──(토큰)──▶ nginx /api/admin/files (51MB 까지 허용)
+                      └▶ Spring  /api/admin/** = ADMIN 만 (SecurityConfig)
+                           ├ 파일 정보 → PostgreSQL admin_files 표
+                           └ 파일 내용 → /var/lib/boardspring/files/<UUID>   (magnoria 만, 700)
+```
+
+| 결정 | 이유 |
+| --- | --- |
+| 디스크에는 **무작위 이름(UUID)** | 사용자가 정한 이름(`../../etc/x`)을 경로에 쓰면 서버 아무 곳에나 파일을 쓸 수 있음 |
+| 저장 폴더는 nginx 웹 폴더 **밖** | nginx 가 직접 내보내면 관리자 확인 없이 받을 수 있음 → 반드시 API 를 거치게 |
+| 받기는 항상 `attachment` + `octet-stream` | 올린 html·svg 가 브라우저에서 "열려" 스크립트가 실행되는 것(XSS) 방지 |
+| 화면의 받기 버튼은 `fetch` + 토큰 → blob | `<a href>` 로는 토큰(Authorization)을 붙일 수 없음 |
+| 업로드는 `XMLHttpRequest` | fetch 는 올리는 진행률(%)을 알려 주지 않음 |
+| 한 파일 50MB | Spring `max-file-size=50MB`, nginx 는 이 경로만 `51m` (나머지 API 는 10m 유지) |
+| DB 저장이 실패하면 디스크 파일도 지움 | 주인 없는 파일이 쌓이지 않게 |
+
+### 21-2. API
+
+| 요청 | 설명 | 결과 |
+| --- | --- | --- |
+| `GET /api/admin/files` | 목록 (최근 것부터) | 200 |
+| `POST /api/admin/files` | multipart: `file`, `memo`(선택) | 201 |
+| `GET /api/admin/files/{id}/download` | 내려받기 (한글 이름 유지) | 200 |
+| `DELETE /api/admin/files/{id}` | DB 와 디스크 둘 다 삭제 | 204 |
+
+### 21-3. 서버에 반영한 순서 (회사 순서)
+
+1. **SQL**: `sql/2026-12-17_admin_files.sql` (admin_files 표)
+   ```powershell
+   wsl -d Ubuntu -u postgres -- psql -d boardspring -f /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/2026-12-17_admin_files.sql
+   ```
+2. **서버 준비** (한 번만): `05-files-setup.sh` — 저장 폴더 만들기, nginx 설정(업로드 51m) 재설치, 백업 스크립트 재설치
+   ```powershell
+   wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/05-files-setup.sh
+   ```
+3. `build.ps1` → `03-deploy.sh` → `vercel-deploy.ps1`
+
+### 21-4. 백업
+
+매일 03:00 백업이 이제 **DB + 파일 폴더**를 함께 저장한다 (`/var/backups/boardspring-postgres/files_<날짜>.tar.gz`, 14일 보관).
+DB 에는 파일 "정보"만 있으므로, 둘 중 하나만 있으면 복구가 안 된다.
+파일이 많아지면 백업도 커지므로 `du -sh /var/backups/boardspring-postgres` 로 가끔 확인.
+
+### 21-5. 확인한 것 (임시 계정 `@example.test`, 끝나고 삭제)
+
+| # | 요청 | 결과 |
+| --- | --- | --- |
+| 1~3 | 로그인 안 함 / 일반 회원 / 체험 계정 → 목록 | 403 / 403 / 403 |
+| 4 | 일반 회원 → 올리기 | 403 |
+| 5 | 관리자 → 올리기 (한글 이름 + 메모) | 201 |
+| 6 / 7 | 일반 회원 → 받기 / 체험 계정 → 삭제 | 403 / 403 |
+| 8 | 관리자 → 받기 | 200, 내용 같음, attachment + octet-stream |
+| 9 | 디스크 저장 이름 | UUID, 주인 magnoria |
+| 10 | 파일 이름 `../../etc/evil.txt` | `evil.txt` 로 저장, /etc 에 아무것도 안 생김 |
+| 11 | 빈 파일 | 400 "올릴 파일을 선택하세요." |
+| 12 | 50.5MB 파일 | 413 "파일이 너무 큽니다…" |
+| 13 | 관리자 → 삭제 | 204, 디스크 파일도 사라짐 |
+| 14 | 웹 주소로 저장 폴더 접근 | index.html 만 나옴 (파일 내용 안 보임) |
+
+화면: 관리자 — 끌어다 놓기·메모·진행률·받기·삭제, 휴대폰(375) 가로 스크롤 없음.
+체험 계정 — 메뉴 없음, 주소로 들어가면 안내 문구, 브라우저에서 role 을 ADMIN 으로 **위조해도 API 403** (토큰 안의 role 은 서버 키로 서명돼 있어 바꿀 수 없음).
+
+### 21-6. 고친 파일
+
+- 서버: `entity/AdminFile`, `repository/AdminFileRepository`, `dto/AdminFileResponse`, `service/AdminFileService`, `controller/AdminFileController` (모두 새로), `GlobalExceptionHandler`(413), `application*.properties`(50MB, `files.dir`)
+- 화면: `pages/AdminFilesPage.jsx`(새로), `App.jsx`(/admin/files), `Layout.jsx`(🗂️ 파일함 메뉴), `styles.css` "관리자 파일함" 구역
+- 서버 설정: `05-files-setup.sh`(새로), `boardspring-nginx.conf`, `boardspring-db-backup.sh`, `sql/2026-12-17_admin_files.sql`
+- 로컬 실행 때 파일은 프로젝트의 `uploads/` 에 저장 (`.gitignore`)
+
+### 21-7. Vercel 을 거친 크기별 시험 (2026-12-17)
+
+`https://boardspring-wsl.vercel.app` → Vercel → Cloudflare 터널 → WSL 경로로 임시 관리자 계정을 써서 시험했다.
+
+| 크기 | 올리기 | 받기 (내용 같음) |
+| --- | --- | --- |
+| 1 / 4 / 4.4 / 5 / 10MB | 201 (1초 안쪽) | 200 |
+| 30MB | 201 (2초) | 200 — 한 번은 **869초** 걸림 (터널이 일시적으로 느려졌던 것으로 보임) |
+| 49MB | 201 (4.6초) | 200 (2.9초) |
+
+→ Vercel 경로에서도 지금 상한(50MB)까지는 문제없다. 그보다 크게 하려면 **Cloudflare 무료 터널의 요청당 약 100MB 제한** 때문에 한 번에는 못 보내고, 나눠 올리기(분할 업로드)가 필요하다.
+
+### 21-8. 1GB 까지 — 나눠 올리기 + 짧게 쓰는 받기 주소
+
+21-7 의 결론(터널은 요청당 약 100MB)에 따라, 큰 파일은 **20MB 조각**으로 나눠 보낸다. 한 파일 최대 **1GB** (`files.max-size`).
+
+```txt
+ 화면                                   서버 (ChunkUploadService)
+ ① POST /api/admin/files/uploads        이름·크기 확인, 디스크 여유 확인(올린 뒤 1GB 남게)
+    {name,size,memo} ─────────────▶     .uploading/<uploadId> 빈 임시 파일 → {uploadId, chunkSize, totalChunks}
+ ② PUT  .../uploads/{id}/chunks/{n}     n × 20MB 위치에 그대로 씀 (예상 크기와 다르면 400)
+    조각 바이트 ×N (실패하면 3번까지 재시도, 같은 조각을 다시 보내도 안전)
+ ③ POST .../uploads/{id}/complete       조각이 다 왔는지·크기 확인 → 정식 폴더로 이름만 바꿔 옮김 → DB 기록
+ 취소: DELETE .../uploads/{id}          임시 파일 삭제
+```
+
+- 올리던 정보는 **메모리에만** 둔다 → API 를 재시작하면 올리던 것은 처음부터 (재시작 때 `.uploading` 청소). 6시간 넘게 멈춘 업로드는 1시간마다 청소.
+- 화면: 전체 진행률, 속도·남은 시간, **취소** 버튼, 올리는 중 창을 닫으면 경고.
+- 다른 관리자가 시작한 업로드에는 조각을 보낼 수 없음 (uploadId + 관리자 id 둘 다 맞아야 함).
+
+**받기**: `fetch` 로 1GB 를 받으면 브라우저 메모리에 통째로 올라간다. 그래서
+1. 화면이 `POST /api/admin/files/{id}/download-link` (관리자만) → 서버가 **5분 동안만 쓸 수 있는 무작위 주소**(256비트)를 만들어 줌
+2. 브라우저가 `GET /api/files/download/<무작위값>` 으로 **직접** 내려받음 (진행률·이어받기는 브라우저가 처리, Range 206 지원)
+3. 주소 자체가 열쇠이므로 nginx 에서 이 경로는 `access_log off`, 응답에 `Referrer-Policy: no-referrer`
+
+nginx: `/api/files/download/` 는 `proxy_buffering off` — 1GB 를 nginx 임시 파일에 쌓지 않고 바로 흘려보냄.
+
+#### 시험 (임시 계정, 끝나고 삭제)
+
+| # | 내용 | 결과 |
+| --- | --- | --- |
+| 1~2 | 일반 회원 / 체험 계정 → 업로드 시작 | 403 / 403 |
+| 3 | 1GB + 1바이트로 시작 | 400 "파일이 너무 큽니다. 1024MB 이하만…" |
+| 4 | 일반 회원 → 조각 보내기 | 403 |
+| 5 | 다른 관리자의 uploadId 로 조각 | 400 "업로드 정보가 없습니다…" |
+| 6 / 7 | 크기가 모자란 조각 / 다 오기 전에 완료 | 400 / 400 |
+| 8 | **1GB 나눠 올리기** (52조각, 같은 조각 재전송 포함), localhost | 201, 4초 |
+| 9 / 10 | 일반 회원 → 받기 주소 / 지어낸 받기 주소 | 403 / 400 |
+| 11 | 1GB 받기 → SHA-256 같음 | 200, 5초 |
+| 12 | 이어받기 `Range: bytes=0-99` | 206 |
+| 13 | 올리다 취소 | 임시 조각 파일 삭제됨 |
+| 화면 | 45MB(3조각) 올리기 → 받은 내용 해시 같음 | 통과 |
+| Vercel | **300MB** 를 Vercel → 터널 경유로 나눠 올리기(15조각) / 받기 → 해시 같음 | 올리기 20초(14.7MB/s), 받기 15초 |
+
+→ 인터넷 경유 1GB 는 이 PC 기준 올리기 1분 남짓 예상. 실제로는 **올리는 사람의 인터넷 업로드 속도**가 좌우한다.
+Vercel 을 지나는 데이터는 무료 요금제 월 전송량(약 100GB)에 포함되므로, 큰 파일을 자주 주고받을 때는 노트북에서 `http://localhost/admin/files` 를 쓰는 게 좋다.
+
+---
+
+# 11부. 다른 기기에서 작업하기 (Remote Control)
+
+## 22. 원격으로 고치고 배포까지
+
+Claude 데스크톱 앱에서 이 작업 세션에 **Remote Control** 을 켜 두었다 (2026-12-17).
+다른 노트북·휴대폰에서 같은 계정으로 **claude.ai/code** (또는 Claude 앱) → 이 세션을 열고 말로 시키면,
+실제 작업(코드 수정·빌드·WSL 배포·Vercel 배포)은 **이 노트북**에서 일어난다.
+
+조건: 이 노트북이 켜져 있고(전원 연결, 덮개 닫아도 됨 — 전원 설정 완료), Claude 앱이 실행 중이어야 한다.
+
+### 22-1. 한 번에 배포: `deploy-all.ps1`
+
+```powershell
+.\deploy\wsl\deploy-all.ps1              # 빌드 → WSL(03-deploy.sh) → Vercel(vercel-deploy.ps1)
+.\deploy\wsl\deploy-all.ps1 -SkipVercel  # WSL 까지만
+```
+
+- DB 를 바꾸는 배포는 **먼저 SQL**(`sql/*.sql`)을 실행한 뒤 이 스크립트 (회사 순서: SQL → API → 화면).
+- 이제 Claude 가 이 PC 에서 `vercel-deploy.ps1` 을 직접 실행할 수 있다 (2026-12-17 시험 배포 성공).
+  Vercel CLI 는 이 PC 에 로그인된 계정(`npx vercel login`)을 그대로 쓴다. 로그인이 풀리면 노트북 앞에서 한 번 다시 로그인.
+- 배포 대상은 언제나 연습용 `boardspring-wsl` (배포 폴더의 `.vercel/project.json`). 운영 `boardspring` 은 GitHub master 자동 배포라 건드리지 않는다.
+
+### 22-2. 원격에서 하면 안 되는 것 / 할 수 없는 것
+
+- 노트북 재부팅 후 WSL 은 자동으로 켜지지 않는다 → `vercel-deploy.ps1`(또는 deploy-all)을 한 번 실행하면 WSL·터널이 켜지고 새 터널 주소로 Vercel 이 갱신된다.
+- 노트북이 잠들었거나 Claude 앱이 꺼져 있으면 원격 연결 자체가 안 된다.
+- 화면을 직접 보며 조작하려면 Remote Control 이 아니라 원격 데스크톱(Chrome 원격 데스크톱 등)이 필요하다.
+- 끄기: 세션에서 "리모트 컨트롤 꺼줘", 또는 앱의 이 세션 Remote Control 스위치.
+
+---
+
+# 12부. 댓글과 활동 기록
+
+## 23. 댓글
+
+| 누가 | 읽기 | 쓰기 | 수정 | 삭제 |
+| --- | --- | --- | --- | --- |
+| 로그인 안 함 | O | X (403) | X | X |
+| 회원·체험 계정 | O | O | 본인 것만 | 본인 것만 |
+| 관리자 | O | O | 본인 것만 | **모두** (장난 댓글 정리) |
+
+- 한 댓글은 1000자까지, 빈 댓글은 400. 글 보기 화면 아래에 목록과 입력 칸이 있다 (`Ctrl + Enter` 로 바로 등록).
+- 게시글 목록의 제목 옆에 `[3]` 처럼 댓글 수가 보인다.
+- **글을 지우면 댓글도 같이 지워진다.** DB 에 `ON DELETE CASCADE` 를 걸었고, 로컬 H2 처럼 그게 없는 DB 를 위해 코드(`PostService.deletePost`)에서도 댓글을 먼저 지운다.
+- 관리자 여부는 화면이 보낸 값이 아니라 **토큰 안의 권한(ROLE_ADMIN)** 으로 판단한다.
+
+| 요청 | 설명 |
+| --- | --- |
+| `GET /api/posts/{postId}/comments` | 목록 (누구나) |
+| `POST /api/posts/{postId}/comments` | 쓰기 `{ "content": "..." }` → 201 |
+| `PUT /api/comments/{id}` | 수정 (본인) |
+| `DELETE /api/comments/{id}` | 삭제 (본인·관리자) → 204 |
+
+## 24. 활동 기록 (회원 활동 / 관리자 활동)
+
+메뉴: 관리자 › **📜 활동 기록** (`/admin/activity`). API `GET /api/admin/activity` 는 `/api/admin/**` 라서 관리자만 (그 밖엔 403).
+
+### 24-1. 무엇을 남기나
+
+| 분류 | 기록되는 일 |
+| --- | --- |
+| 👤 회원 활동 (USER) | 가입 신청, 로그인, **로그인 실패**(없는 이메일·비밀번호 틀림·승인 대기·거절), 체험 로그인, 글 작성·수정·삭제, 댓글 작성·수정·삭제 |
+| 🛡️ 관리자 활동 (ADMIN) | 회원 승인·거절, 공지 작성·수정·삭제, **남의** 글·댓글 삭제, 파일 올리기·받기·삭제 |
+
+한 줄에: 시각, 누가(이름·id), 무엇을, 대상(글·댓글·회원·공지·파일 번호), 내용(제목·댓글 앞부분 등), IP.
+화면에서 종류·이름으로 찾을 수 있고 30건씩 나눠 보인다.
+
+### 24-2. 설계에서 정한 것
+
+| 결정 | 이유 |
+| --- | --- |
+| 표 하나(`activity_logs`)에 `category` 로 나눔 | 보는 화면·보관 규칙이 같으므로 |
+| 이름을 기록에 **복사** (users 와 FK 없음) | 나중에 이름이 바뀌거나 회원이 지워져도 기록은 그때 그대로 |
+| 기록은 **별도 트랜잭션**(`REQUIRES_NEW`)으로 저장 | 로그인 실패처럼 본 작업이 오류로 끝나도 기록은 남고, 기록 저장이 실패해도 글쓰기 같은 본 작업은 망가지지 않게 |
+| 비밀번호는 절대 기록 안 함 | 시험에서 기록 전체에 비밀번호 문자열이 없는지 확인 |
+| 180일 지나면 자동 삭제 (매일 03:30) | 기록이 끝없이 쌓이지 않게. 기간은 `activity.retention-days` |
+| IP 는 "참고용" | `X-Forwarded-For` 의 첫 값. 요청하는 쪽이 꾸며 넣을 수 있는 머리글이라 증거로 쓰면 안 됨 |
+| 기록 보기 자체는 기록 안 함 | 관리자가 볼 때마다 기록이 늘어나는 잡음 방지 |
+
+### 24-3. 서버에 반영한 순서 (SQL → API → 화면)
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON_ERROR_STOP=1 < /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/2026-12-18_comments_activity_logs.sql"
+.\deploy\wsl\deploy-all.ps1
+```
+
+### 24-4. 확인한 것 (임시 계정 `@example.test`, 끝나고 모두 삭제)
+
+| # | 내용 | 결과 |
+| --- | --- | --- |
+| 1~3 | 로그인 없이 댓글 목록 / 쓰기 | 200 / 403 |
+| 4~6 | 회원1·회원2·체험 계정 댓글 쓰기 | 201 |
+| 7~8 | 남의 댓글 수정 / 삭제 | 400 / 400 |
+| 9~10 | 본인 수정 / 관리자가 남의 댓글 수정 | 200 / 400 |
+| 11~13 | 빈 댓글 / 1001자 / 없는 글 | 400 |
+| 14 | 목록의 댓글 수 | 3 |
+| 15~16 | 관리자가 남의 댓글 삭제 / 체험 계정 본인 삭제 | 204 / 204 |
+| 17~18 | 댓글 달린 글 삭제 → 댓글도 0개 | 통과 |
+| 19 | 비로그인·회원·체험 계정 → 활동 기록 | 403 |
+| 20 | 없는 분류 `category=XX` | 400 |
+| 21~22 | 관리자 승인, 공지 작성·삭제 | 기록됨 |
+| 23 | 회원 활동 9종류 모두 기록 | 통과 |
+| 24 | 기록 어디에도 비밀번호 없음 | 통과 |
+| 25~26 | 관리자가 남의 댓글 삭제 → **관리자 활동** 으로만 기록 | 통과 |
+| 27~29 | 종류 필터 / 이름 필터 / 이름에 `%` 넣어도 전체가 안 나옴 | 통과 |
+
+화면: 댓글 쓰기·수정·삭제 버튼(본인·관리자에게만), 활동 기록 1024px·휴대폰 375px 가로 스크롤 없음. Vercel 주소에서도 새 화면 + 비로그인 403 확인.
+
+**표가 넘친 일:** 활동 기록 표가 오른쪽으로 넘쳤다. 원인은 기존 `.card-table td:not(.title-cell) { white-space: nowrap }` 이 새 규칙 `.activity-table td` 보다 **선택자 점수가 높아서** 이긴 것. `.card-table.activity-table td` 로 점수를 올려 해결. CSS 가 안 먹으면 개발자 도구에서 그 요소의 "적용된 규칙"을 보고 무엇이 이기는지 확인한다.
+
+### 24-5. 고친 파일
+
+- SQL: `sql/2026-12-18_comments_activity_logs.sql`
+- 서버(새로): `entity/Comment`, `entity/ActivityLog`, `repository/CommentRepository`, `repository/ActivityLogRepository`, `dto/CommentRequest`, `dto/CommentResponse`, `dto/ActivityLogResponse`, `service/CommentService`, `service/ActivityLogService`, `controller/CommentController`, `controller/AdminActivityController`
+- 서버(기록 추가): `PostService`(댓글 같이 삭제, 목록 댓글 수), `UserService`, `AdminService`, `NoticeService`·`NoticeController`, `AdminFileController`, `AdminFileService.nameOf`, `dto/PostResponse`(commentCount)
+- 화면: `components/CommentSection.jsx`(새로), `pages/AdminActivityPage.jsx`(새로), `PostDetailPage.jsx`, `PostListPage.jsx`, `App.jsx`, `Layout.jsx`, `styles.css` "댓글"·"활동 기록" 구역

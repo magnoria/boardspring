@@ -15,9 +15,11 @@ import java.util.List;
 public class AdminService {
 
     private final UserRepository userRepository;
+    private final ActivityLogService activityLog;
 
-    public AdminService(UserRepository userRepository) {
+    public AdminService(UserRepository userRepository, ActivityLogService activityLog) {
         this.userRepository = userRepository;
+        this.activityLog = activityLog;
     }
 
     // status 가 없으면 전체, 있으면 그 상태만
@@ -34,6 +36,8 @@ public class AdminService {
     public AdminUserResponse approve(Long targetId, Long adminId) {
         User user = findTarget(targetId, adminId);
         user.approve();
+        activityLog.record(ActivityLogService.ADMIN, "USER_APPROVE", adminId, "USER", targetId,
+                user.getName() + " (" + user.getEmail() + ") 승인");
         return new AdminUserResponse(user);
     }
 
@@ -41,6 +45,8 @@ public class AdminService {
     public AdminUserResponse reject(Long targetId, Long adminId) {
         User user = findTarget(targetId, adminId);
         user.reject();
+        activityLog.record(ActivityLogService.ADMIN, "USER_REJECT", adminId, "USER", targetId,
+                user.getName() + " (" + user.getEmail() + ") 거절");
         return new AdminUserResponse(user);
     }
 

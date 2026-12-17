@@ -11,13 +11,15 @@ public class PostResponse {
     private String content;
     private Long userId;
     private String userName;
+    private long commentCount;
 
-    public PostResponse(Long id, String title, String content, Long userId, String userName){
+    public PostResponse(Long id, String title, String content, Long userId, String userName, long commentCount){
         this.id = id;
         this.title = title;
         this.content = content;
         this.userId = userId;
         this.userName = userName;
+        this.commentCount = commentCount;
     }
 
     public Long getId() {
@@ -38,6 +40,15 @@ public class PostResponse {
 
     public String getUserName() {
         return userName;
+    }
+
+    public long getCommentCount() {
+        return commentCount;
+    }
+
+    public static PostResponse from(Post post, long commentCount){
+        return new PostResponse(post.getId(), post.getTitle(), post.getContent(),
+                post.getUser().getId(), post.getUser().getName(), commentCount);
     }
 
     public static PostResponse from(Post post){

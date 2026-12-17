@@ -16,10 +16,13 @@ public class NoticeService {
 
     private final NoticeRepository noticeRepository;
     private final UserRepository userRepository;
+    private final ActivityLogService activityLog;
 
-    public NoticeService(NoticeRepository noticeRepository, UserRepository userRepository) {
+    public NoticeService(NoticeRepository noticeRepository, UserRepository userRepository,
+                         ActivityLogService activityLog) {
         this.noticeRepository = noticeRepository;
         this.userRepository = userRepository;
+        this.activityLog = activityLog;
     }
 
     @Transactional(readOnly = true)
@@ -36,8 +39,9 @@ public class NoticeService {
     @Transactional
     public NoticeResponse create(NoticeRequest req, Long adminId) {
         validate(req);
-        Notice notice = new Notice(req.title().trim(), req.content(), admin(adminId));
-        return NoticeResponse.from(noticeRepository.save(notice));
+        Notice notice = noticeRepository.save(new Notice(req.title().trim(), req.content(), admin(adminId)));
+        activityLog.record(ActivityLogService.ADMIN, "NOTICE_CREATE", adminId, "NOTICE", notice.getId(), notice.getTitle());
+        return NoticeResponse.from(notice);
     }
 
     @Transactional
@@ -47,12 +51,17 @@ public class NoticeService {
         notice.update(req.title().trim(), req.content(), admin(adminId));
         // @Transactional 안에서 바뀐 값은 끝날 때 자동 저장(dirty checking) → save 불필요
         noticeRepository.flush();
+        activityLog.record(ActivityLogService.ADMIN, "NOTICE_UPDATE", adminId, "NOTICE", id, notice.getTitle());
         return NoticeResponse.from(notice);
     }
 
     @Transactional
-    public void delete(Long id) {
-        noticeRepository.delete(find(id));
+    public void delete(Long id, Long adminId) {
+        Notice notice = find(id);
+        String title = notice.getTitle();
+        noticeRepository.delete(notice);
+        noticeRepository.flush();
+        activityLog.record(ActivityLogService.ADMIN, "NOTICE_DELETE", adminId, "NOTICE", id, title);
     }
 
     private Notice find(Long id) {

@@ -94,6 +94,7 @@ function PostListPage() {
                 <td className="cell-no">{post.id}</td>
                 <td className="title-cell">
                   <Link to={`/posts/${post.id}`}>{post.title}</Link>
+                  {post.commentCount > 0 && <span className="comment-badge">[{post.commentCount}]</span>}
                 </td>
                 <td className='title-cell cell-writer'>{post.userName}</td>
               </tr>

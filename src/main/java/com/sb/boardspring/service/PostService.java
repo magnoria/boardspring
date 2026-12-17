@@ -5,12 +5,14 @@ import com.sb.boardspring.dto.PostResponse;
 import com.sb.boardspring.entity.Post;
 import com.sb.boardspring.entity.User;
 import com.sb.boardspring.jwt.JwtUtil;
+import com.sb.boardspring.repository.CommentRepository;
 import com.sb.boardspring.repository.PostRepository;
 import com.sb.boardspring.repository.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -20,11 +22,16 @@ public class PostService {
     private final PostRepository postRepository;
     private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
+    private final CommentRepository commentRepository;
+    private final ActivityLogService activityLog;
 
-    public PostService(PostRepository postRepository, UserRepository userRepository, JwtUtil jwtUtil){
+    public PostService(PostRepository postRepository, UserRepository userRepository, JwtUtil jwtUtil,
+                       CommentRepository commentRepository, ActivityLogService activityLog){
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
+        this.commentRepository = commentRepository;
+        this.activityLog = activityLog;
     }
 
     //  토큰 확인
@@ -64,6 +71,7 @@ public class PostService {
         );
 
         Post savePost = postRepository.save(post);
+        activityLog.record(ActivityLogService.USER, "POST_CREATE", userId, "POST", savePost.getId(), savePost.getTitle());
 
         return PostResponse.from(savePost);
     }
@@ -72,7 +80,8 @@ public class PostService {
     public Page<PostResponse> getAllPosts(Pageable pageable){
         Page<Post> posts = postRepository.findAll(pageable);
 
-        return posts.map(PostResponse::from);
+        // 목록에는 댓글 수도 함께 (한 쪽 10개라 글마다 세어도 부담 적음)
+        return posts.map(p -> PostResponse.from(p, commentRepository.countByPostId(p.getId())));
     }
 
     //하나 출력
@@ -96,11 +105,13 @@ public class PostService {
         post.setContent(request.getContent());
 
         Post updatePost = postRepository.save(post);
+        activityLog.record(ActivityLogService.USER, "POST_UPDATE", userId, "POST", postId, updatePost.getTitle());
 
         return PostResponse.from(updatePost);
     }
 
-    // 삭제
+    // 삭제 (댓글도 같이)
+    @Transactional
     public void deletePost(Long postId, String authorizationHeader){
         Long userId = extractUserIdFromHeader(authorizationHeader);
 
@@ -112,7 +123,14 @@ public class PostService {
             validateOwner(post, userId);
         }
 
+        boolean mine = post.getUser().getId().equals(userId);
+        String detail = post.getTitle() + (mine ? "" : " (작성자 " + post.getUser().getName() + ")");
+        commentRepository.deleteByPostId(postId);
         postRepository.delete(post);
+        postRepository.flush();
+        // 남의 글을 관리자가 지우면 "관리자 활동"
+        activityLog.record(mine ? ActivityLogService.USER : ActivityLogService.ADMIN, "POST_DELETE",
+                userId, "POST", postId, detail);
     }
 
 }

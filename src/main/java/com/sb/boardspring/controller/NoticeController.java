@@ -46,8 +46,8 @@ public class NoticeController {
     }
 
     @DeleteMapping("/api/admin/notices/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        noticeService.delete(id);
+    public ResponseEntity<Void> delete(@PathVariable Long id, @AuthenticationPrincipal Long adminId) {
+        noticeService.delete(id, adminId);
         return ResponseEntity.noContent().build();
     }
 }

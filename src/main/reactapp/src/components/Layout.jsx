@@ -76,6 +76,8 @@ function Layout({ children }){
               <>
                 <p className="side-title">관리자</p>
                 <NavLink to="/admin/users" className={linkClass}>👥 회원 관리</NavLink>
+                <NavLink to="/admin/files" className={linkClass}>🗂️ 파일함</NavLink>
+                <NavLink to="/admin/activity" className={linkClass}>📜 활동 기록</NavLink>
               </>
             )}
 

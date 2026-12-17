@@ -41,3 +41,6 @@ out/
 
 ### 로컬 비밀번호가 든 설정 — 커밋 금지
 src/main/resources/application-local.properties
+
+### 로컬 실행 때 관리자 파일이 저장되는 폴더
+uploads/

@@ -1517,3 +1517,353 @@ video {
     flex: 1 1 100%;
   }
 }
+
+/* ===== 관리자 파일함 ===== */
+.files-summary {
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.files-lead {
+  margin: -4px 0 18px;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.files-upload {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.drop-zone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 28px 18px;
+  border: 2px dashed var(--border-hover);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.drop-zone:hover,
+.drop-zone.dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.drop-zone.picked {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+.drop-zone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.drop-zone .drop-icon {
+  font-size: 2rem;
+}
+
+.drop-zone strong {
+  word-break: break-all;
+}
+
+.drop-zone small {
+  color: var(--text-muted);
+}
+
+.files-upload-row {
+  display: flex;
+  gap: 10px;
+}
+
+.files-memo {
+  flex: 1;
+  min-width: 0;
+}
+
+.files-upload-row .write-button {
+  white-space: nowrap;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  transition: width 0.2s;
+}
+
+.files-table .file-name {
+  word-break: break-all;
+}
+
+.files-table .file-memo {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+
+.files-table .col-size { width: 90px; }
+.files-table .col-actions { width: 170px; }
+
+@media (max-width: 768px) {
+  .files-upload-row {
+    flex-direction: column;
+  }
+}
+
+.upload-status {
+  display: grid;
+  gap: 8px;
+}
+
+.upload-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-muted);
+}
+
+.upload-status-row .secondary-button {
+  padding: 6px 14px;
+}
+
+/* =========================================================
+   댓글 (components/CommentSection.jsx)
+   ========================================================= */
+.comments {
+  margin-top: 20px;
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, var(--surface), rgba(255, 255, 255, 0.025));
+}
+
+.comments-title {
+  margin: 0 0 14px;
+  font-size: 1.1rem;
+}
+
+.comments-count {
+  margin-left: 4px;
+  color: var(--accent);
+}
+
+.comments-empty,
+.comments-login {
+  color: var(--text-muted);
+}
+
+.comments-login a {
+  color: var(--accent);
+}
+
+.comment-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.comment:last-child {
+  border-bottom: none;
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.comment-time {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.comment-body {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+}
+
+.comment-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.link-button {
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.link-button.danger:hover {
+  color: var(--danger-text);
+}
+
+.comment-edit textarea,
+.comment-form textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+
+.comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.comment-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.comment-counter {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.comment-form .write-button:disabled,
+.comment-edit .write-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.comment-badge {
+  margin-left: 6px;
+  font-size: 0.85em;
+  color: var(--accent);
+}
+
+/* =========================================================
+   활동 기록 (pages/AdminActivityPage.jsx)
+   ========================================================= */
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.activity-filters select {
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.activity-filters select option {
+  color: #000000;
+}
+
+.activity-filters input {
+  flex: 1 1 180px;
+  width: auto;
+}
+
+.activity-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+}
+
+/* .card-table td:not(.title-cell) 의 nowrap 보다 우선하도록 두 클래스로 */
+.card-table.activity-table td,
+.card-table.activity-table th {
+  white-space: normal;
+}
+
+.activity-table .col-time { width: 150px; }
+.activity-table .col-who { width: 150px; }
+.activity-table .col-what { width: 140px; }
+
+.activity-table td {
+  overflow-wrap: anywhere;
+}
+
+.activity-table td.activity-detail {
+  text-align: left;
+}
+
+.activity-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.activity-sub a {
+  color: var(--accent);
+}
+
+.activity-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: var(--accent-soft);
+  color: var(--success-text);
+  white-space: nowrap;
+}
+
+.activity-tag.fail {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.activity-detail {
+  color: var(--text-soft);
+}
+
+.activity-wrap .pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (max-width: 768px) {
+  .comments {
+    padding: 18px;
+  }
+
+  .activity-filters input,
+  .activity-filters select,
+  .activity-filters button {
+    flex: 1 1 100%;
+  }
+}

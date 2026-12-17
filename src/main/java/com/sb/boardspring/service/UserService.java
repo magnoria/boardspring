@@ -21,6 +21,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final ActivityLogService activityLog;
 
     // 포트폴리오 체험 계정 (DemoAccountInitializer 가 만들어 둠)
     @Value("${demo.enabled:true}")
@@ -29,10 +30,12 @@ public class UserService {
     @Value("${demo.email:demo@boardspring.demo}")
     private String demoEmail;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil){
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
+                       ActivityLogService activityLog){
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
+        this.activityLog = activityLog;
 
     }
 
@@ -49,6 +52,8 @@ public class UserService {
 
             // 새 회원은 User 엔티티 기본값에 따라 PENDING(승인 대기) 상태로 저장됨
             User saveUser = userRepository.save(user);
+            activityLog.record(ActivityLogService.USER, "SIGNUP", saveUser.getId(), "USER", saveUser.getId(),
+                    "가입 신청 " + saveUser.getEmail());
 
             return new SignupResponse(
                     saveUser.getId(),
@@ -72,16 +77,22 @@ public class UserService {
             throw new ForbiddenException("지금은 체험 계정을 사용할 수 없습니다.");
         }
         String token = jwtUtil.createToken(demo.getId(), demo.getEmail(), UserRole.USER.name());
+        activityLog.record(ActivityLogService.USER, "DEMO_LOGIN", demo.getId(), "USER", demo.getId(), "체험 계정 로그인");
         return new LoginResponse(demo.getId(), demo.getName(), demo.getEmail(), UserRole.USER.name(), token, "체험 계정으로 로그인했습니다.");
     }
 
     public LoginResponse login(LoginRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다."));
+        // 실패도 기록 (누가 남의 계정을 계속 시도하는지 관리자가 볼 수 있게). 비밀번호는 절대 기록하지 않음
+        User user = userRepository.findByEmail(request.getEmail()).orElse(null);
+        if (user == null) {
+            activityLog.recordAnonymous(ActivityLogService.USER, "LOGIN_FAIL", "없는 이메일: " + request.getEmail());
+            throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
+        }
 
-        boolean isMatch = passwordEncoder.matches(request.getPassword(), user.getPassword());
+        boolean isMatch = request.getPassword() != null && passwordEncoder.matches(request.getPassword(), user.getPassword());
 
         if (!isMatch) {
+            activityLog.record(ActivityLogService.USER, "LOGIN_FAIL", user.getId(), "USER", user.getId(), "비밀번호 틀림");
             throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
 
         }
@@ -89,6 +100,8 @@ public class UserService {
         // 비밀번호가 맞은 "뒤에" 상태를 확인한다
         // (먼저 확인하면 비밀번호를 몰라도 그 이메일이 가입 신청했는지 알아낼 수 있음)
         if (user.getStatus() != UserStatus.APPROVED) {
+            activityLog.record(ActivityLogService.USER, "LOGIN_FAIL", user.getId(), "USER", user.getId(),
+                    user.getStatus() == UserStatus.REJECTED ? "거절된 계정" : "승인 대기 계정");
             if (user.getStatus() == UserStatus.REJECTED) {
                 throw new ForbiddenException("가입이 거절된 계정입니다. 관리자에게 문의하세요.");
             }
@@ -97,6 +110,8 @@ public class UserService {
 
         String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
         String token = jwtUtil.createToken(user.getId(), user.getEmail(), role);
+        activityLog.record(ActivityLogService.USER, "LOGIN", user.getId(), "USER", user.getId(),
+                "ADMIN".equals(role) ? "관리자 로그인" : "로그인");
 
         return new LoginResponse(
                 user.getId(),

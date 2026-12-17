@@ -28,6 +28,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/notices", "/api/notices/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/users/signup", "/api/users/login", "/api/users/demo-login").permitAll()
+                        // 짧게 쓰는 받기 주소: 토큰 대신 주소 안의 무작위 값(5분 유효)으로 확인 → DownloadLinkService
+                        //  (관리자가 /api/admin/files/{id}/download-link 로 만든 주소만 통함)
+                        .requestMatchers(HttpMethod.GET, "/api/files/download/**").permitAll()
                         // 관리자 API: 토큰의 role 이 ADMIN 인 사람만 (JwtFilter 가 ROLE_ADMIN 권한을 넣어 줌)
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 스프링 기본 오류 응답 경로 — 막아 두면 모든 오류가 403 으로 보임
