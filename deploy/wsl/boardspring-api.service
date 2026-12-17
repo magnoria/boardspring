@@ -1,0 +1,29 @@
+# =============================================================
+# systemd 서비스: Spring API 를 "항상 켜져 있는 프로그램"으로 등록
+#   설치 위치: /etc/systemd/system/boardspring-api.service
+#   회사 서버의 caryo-api-test 서비스와 같은 역할
+#   명령: sudo systemctl start|stop|restart|status boardspring-api
+#         sudo journalctl -u boardspring-api -n 50 --no-pager   (로그 보기)
+# =============================================================
+[Unit]
+Description=boardspring Spring Boot API
+# DB 가 먼저 켜진 뒤에 API 를 켠다
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+# root 가 아닌 일반 계정으로 실행 (보안)
+User=magnoria
+WorkingDirectory=/home/magnoria/boardspring-api
+# DB 비밀번호·JWT 키를 이 파일에서 환경변수로 읽어 옴
+EnvironmentFile=/etc/boardspring/boardspring.env
+ExecStart=/usr/bin/java -Xms128m -Xmx512m -jar /home/magnoria/boardspring-api/app.jar
+# 죽으면 5초 뒤 자동으로 다시 켬
+Restart=on-failure
+RestartSec=5
+# java 가 stop 신호로 정상 종료할 때 내는 코드(143)를 "실패"로 보지 않음
+SuccessExitStatus=143
+
+[Install]
+# 부팅(WSL 시작) 때 자동 실행
+WantedBy=multi-user.target

@@ -3,11 +3,15 @@ package com.sb.boardspring.service;
 import com.sb.boardspring.dto.LoginRequest;
 import com.sb.boardspring.dto.LoginResponse;
 import com.sb.boardspring.entity.User;
+import com.sb.boardspring.entity.UserRole;
+import com.sb.boardspring.entity.UserStatus;
+import com.sb.boardspring.exception.ForbiddenException;
 import com.sb.boardspring.dto.SignupRequest;
 import com.sb.boardspring.dto.SignupResponse;
 import com.sb.boardspring.jwt.JwtUtil;
 import com.sb.boardspring.repository.UserRepository;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +21,13 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+
+    // 포트폴리오 체험 계정 (DemoAccountInitializer 가 만들어 둠)
+    @Value("${demo.enabled:true}")
+    private boolean demoEnabled;
+
+    @Value("${demo.email:demo@boardspring.demo}")
+    private String demoEmail;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil){
         this.userRepository = userRepository;
@@ -36,16 +47,34 @@ public class UserService {
                     passwordEncoder.encode(request.getPassword())
             );
 
+            // 새 회원은 User 엔티티 기본값에 따라 PENDING(승인 대기) 상태로 저장됨
             User saveUser = userRepository.save(user);
 
             return new SignupResponse(
                     saveUser.getId(),
                     saveUser.getName(),
-                    saveUser.getEmail()
+                    saveUser.getEmail(),
+                    saveUser.getStatus().name(),
+                    "가입 신청이 완료되었습니다. 관리자 승인 후 로그인할 수 있습니다."
             );
     }
 
     //로그인
+    // 체험 로그인: 비밀번호 없이 "체험 계정" 토큰 발급 (일반 회원 권한만)
+    public LoginResponse demoLogin() {
+        if (!demoEnabled) {
+            throw new ForbiddenException("지금은 체험 계정을 사용할 수 없습니다.");
+        }
+        User demo = userRepository.findByEmail(demoEmail)
+                .orElseThrow(() -> new ForbiddenException("지금은 체험 계정을 사용할 수 없습니다."));
+        // 관리자가 회원 관리에서 거절하면 체험 계정도 막힘 (끄는 스위치)
+        if (demo.getStatus() != UserStatus.APPROVED) {
+            throw new ForbiddenException("지금은 체험 계정을 사용할 수 없습니다.");
+        }
+        String token = jwtUtil.createToken(demo.getId(), demo.getEmail(), UserRole.USER.name());
+        return new LoginResponse(demo.getId(), demo.getName(), demo.getEmail(), UserRole.USER.name(), token, "체험 계정으로 로그인했습니다.");
+    }
+
     public LoginResponse login(LoginRequest request) {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다."));
@@ -57,13 +86,23 @@ public class UserService {
 
         }
 
-        String token = jwtUtil.createToken(user.getId(), user.getEmail());
-        //System.out.println(token);
+        // 비밀번호가 맞은 "뒤에" 상태를 확인한다
+        // (먼저 확인하면 비밀번호를 몰라도 그 이메일이 가입 신청했는지 알아낼 수 있음)
+        if (user.getStatus() != UserStatus.APPROVED) {
+            if (user.getStatus() == UserStatus.REJECTED) {
+                throw new ForbiddenException("가입이 거절된 계정입니다. 관리자에게 문의하세요.");
+            }
+            throw new ForbiddenException("관리자 승인 대기 중입니다. 승인 후 로그인할 수 있습니다.");
+        }
+
+        String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
+        String token = jwtUtil.createToken(user.getId(), user.getEmail(), role);
 
         return new LoginResponse(
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
+                role,
                 token,
                 "로그인 성공"
         );

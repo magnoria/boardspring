@@ -6,6 +6,7 @@ import { apiFetch } from '../api/auth'
 
 function PostListPage() {
   const [posts, setPosts] = useState([])
+  const [notices, setNotices] = useState([])   // 맨 위에 고정할 공지 (관리자가 작성)
   const [message, setMessage] = useState('')
 
   //페이징 처리 추가
@@ -28,6 +29,11 @@ function PostListPage() {
 
     fetchPosts()
   }, [page])
+
+  // 공지는 페이지와 상관없이 한 번만 불러옴. 실패해도 게시글 목록은 보이게 조용히 넘김
+  useEffect(() => {
+    apiFetch('/api/notices').then(setNotices).catch(() => setNotices([]))
+  }, [])
 
 
    const goFist = () => setPage(0)
@@ -54,7 +60,7 @@ function PostListPage() {
 
       {message && <p className="error">{message}</p>}
 
-      <table className="board-table">
+      <table className="board-table post-table">
         <thead>
           <tr>
             <th className="col-no">번호</th>
@@ -64,16 +70,16 @@ function PostListPage() {
         </thead>
 
         <tbody>
-          {/* 공지사항 */}
-          <tr className='notice-row'>
-            <td>공지</td>
-            <td className="title-cell">
-              <Link to="/notice">
-              📌 작동방식 공지 및 안내
-              </Link>
-            </td>
-                <td>magnoria</td>
-          </tr>
+          {/* 공지사항: DB 에서 불러와 맨 위에 고정 */}
+          {notices.map((n) => (
+            <tr key={`notice-${n.id}`} className='notice-row'>
+              <td className="cell-no">공지</td>
+              <td className="title-cell">
+                <Link to={`/notices/${n.id}`}>📌 {n.title}</Link>
+              </td>
+              <td className="cell-writer">{n.authorName}</td>
+            </tr>
+          ))}
 
           {/* 게시글*/}
           {posts.length === 0 ? (
@@ -85,11 +91,11 @@ function PostListPage() {
           ) : (
             posts.map((post) => (
               <tr key={post.id}>
-                <td>{post.id}</td>
+                <td className="cell-no">{post.id}</td>
                 <td className="title-cell">
                   <Link to={`/posts/${post.id}`}>{post.title}</Link>
                 </td>
-                <td className='title-cell'>{post.userName}</td>
+                <td className='title-cell cell-writer'>{post.userName}</td>
               </tr>
             ))
           )}

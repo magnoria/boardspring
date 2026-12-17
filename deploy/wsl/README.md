@@ -1,0 +1,890 @@
+# WSL 우분투에 회사 서버처럼 boardspring 올리기
+
+> 목표: 회사 CARYO 서버(nginx + API 서비스 + PostgreSQL + 자동 백업)와 **같은 구조**를 내 PC 안의 WSL 우분투에 만든다.
+> 회사는 API가 Node.js, 여기서는 **Spring Boot(Java)**, 화면은 **React**.
+> 비밀번호·JWT 키는 이 문서와 git에 적지 않는다.
+
+---
+
+## 1. 전체 그림 — 요청 하나가 지나가는 길
+
+```txt
+ 브라우저 (Windows)
+   │  http://localhost/...
+   ▼
+ ┌─────────────────────────── WSL 우분투 ───────────────────────────┐
+ │  nginx (80번)                                                     │
+ │   ├─ /, /posts/3, /assets/*.js  → /var/www/boardspring/ 파일 그대로 │  ← React 화면
+ │   └─ /api/...                   → 127.0.0.1:8080 으로 넘김          │
+ │                                     │                              │
+ │  Spring Boot (8080, 서비스 boardspring-api)                        │  ← Java API
+ │     │  JDBC (계정 boardspring_api)                                  │
+ │     ▼                                                              │
+ │  PostgreSQL 18 (5432, DB boardspring)                               │  ← 데이터
+ │     ▲ 매일 03:00 pg_dump → /var/backups/boardspring-postgres/       │  ← 자동 백업
+ └────────────────────────────────────────────────────────────────────┘
+```
+
+**핵심 아이디어**
+- 브라우저는 **nginx 하나만** 본다. 화면도 API도 같은 주소(`http://localhost`)라서 CORS 설정이 필요 없다.
+- Spring은 `127.0.0.1`(서버 안쪽)에서만 열려 있다. 밖에서 8080으로 직접 들어올 수 없다 → 반드시 nginx를 거친다.
+- 각 프로그램은 **systemd 서비스**로 등록되어 있어서, 터미널을 꺼도 계속 돌고 죽으면 자동으로 다시 켜진다.
+
+## 2. 회사 서버와 1:1 비교
+
+| 역할 | 회사 CARYO 서버 | 내 WSL 서버 |
+| --- | --- | --- |
+| 웹 서버 | nginx | nginx 1.28 |
+| 화면 파일 | `/var/www/caryo-test/` (html·js 직접 작성) | `/var/www/boardspring/` (React **빌드 결과** `dist`) |
+| API 프로그램 | `~/caryo-api/*.js` (Node) | `~/boardspring-api/app.jar` (Spring) |
+| API 서비스 이름 | `caryo-api-test` | `boardspring-api` |
+| API 경로 | `/rest/v1/...` | `/api/...` |
+| DB | PostgreSQL 17, 5433, `caryo_final_test` | PostgreSQL 18, 5432, `boardspring` |
+| API 전용 DB 계정 | `caryo_api` | `boardspring_api` |
+| 비밀값 | `.env` | `/etc/boardspring/boardspring.env` (권한 640) |
+| 자동 백업 | 매일 03:00, 14일 보관 | 매일 03:00, 14일 보관 (systemd timer) |
+| 배포 전 백업 | `~/deploy-날짜/` | `~/deploy-날짜_시간/` (스크립트가 자동으로) |
+| 문법 검사 | `node --check` | Gradle 빌드가 컴파일하면서 검사 |
+
+**가장 큰 차이: 빌드 단계**
+- 회사(Node): 고친 `.js` 파일을 **그대로** 올리고 재시작.
+- Spring/React: 소스를 **빌드**해서 나온 결과물(`app.jar`, `dist/`)을 올린다. 소스 파일(`.java`, `.jsx`)은 서버에 가지 않는다.
+
+## 3. 파일 안내 (`deploy/wsl/`)
+
+| 파일 | 하는 일 | 언제 실행 |
+| --- | --- | --- |
+| `01-db-setup.sh` | DB·전용 계정 만들고 비밀값 파일 생성 | 처음 한 번 |
+| `02-server-setup.sh` | 폴더 만들고 서비스·타이머·nginx 설정 설치 | 처음 한 번 / 설정 파일 고쳤을 때 |
+| `build.ps1` | (Windows) jar 와 React dist 빌드 | 배포할 때마다 |
+| `03-deploy.sh` | 백업 → md5 확인 → API 교체·재시작 → 화면 교체 | 배포할 때마다 |
+| `boardspring-api.service` | Spring 을 서비스로 등록하는 설정 | 02 가 설치 |
+| `boardspring-nginx.conf` | nginx 사이트 설정 | 02 가 설치 |
+| `boardspring-db-backup.sh/.service/.timer` | 매일 DB 백업 | 02 가 설치 |
+| `04-tunnel-setup.sh` | cloudflared 설치 + 터널 서비스 등록 (→ 10장) | 처음 한 번 |
+| `boardspring-tunnel.service` | 빠른 터널을 서비스로 실행하는 설정 | 04 가 설치 |
+| `tunnel-url.sh` | 지금 터널 주소 보기 (`boardspring-tunnel-url`) | 04 가 설치 |
+| `vercel-deploy.ps1` | (Windows) 화면을 Vercel 연습 프로젝트에 배포 (→ 11장) | 터널 주소가 바뀔 때마다 |
+| `sql/2026-12-17_user_approval.sql` | users 표에 role·status·created_at 칸 추가 (→ 12장) | 한 번 (적용 완료) |
+| `sql/make-admin.sql` | 이메일로 관리자 지정 (→ 12장) | 관리자를 만들 때 |
+
+프로젝트 쪽에 추가된 것:
+- `src/main/resources/application-prod.properties` — 서버용 설정. 값은 `${DB_PASSWORD}`처럼 **환경변수 이름만** 적혀 있다.
+- `build.gradle` — PostgreSQL 드라이버 한 줄.
+- `src/main/reactapp/.env.wsl` — React가 API를 같은 주소로 부르게 하는 빌드 설정.
+
+## 4. 내가 직접 해 보는 순서 (처음 구축)
+
+> 이미 한 번 다 해 두었다. 이해를 위해 **다시 따라 해 보고 싶을 때** 이 순서로.
+> `wsl -u root` = 우분투 관리자(root)로 실행 → sudo 비밀번호가 필요 없다.
+
+**① 프로그램 설치** — 리눅스판 "앱 설치"
+
+```powershell
+wsl -d Ubuntu -u root -- bash -c "apt-get update && apt-get install -y openjdk-17-jre-headless nginx postgresql"
+```
+- `apt` = 우분투의 프로그램 설치 도구. 설치하면 nginx·PostgreSQL 은 서비스로 자동 등록·실행된다.
+- Java 는 **JRE**(실행용)만 설치. 빌드는 Windows 에서 하므로 서버엔 JDK 가 필요 없다.
+
+**② DB 준비**
+
+```powershell
+wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/01-db-setup.sh
+```
+- `/mnt/c/...` = WSL 안에서 본 Windows 의 C 드라이브.
+- `postgres` 는 DB 관리자 계정. 앱은 관리자 대신 **전용 계정**(`boardspring_api`)을 쓴다 → 앱이 털려도 다른 DB 는 못 건드림.
+- 회사는 표를 관리자가 만들고 `GRANT` 로 권한을 주지만, 여기서는 JPA 가 표를 직접 만들기(`ddl-auto=update`) 때문에 전용 계정을 DB **주인(OWNER)** 으로 했다.
+
+**③ 서버 설정 설치**
+
+```powershell
+wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/02-server-setup.sh
+```
+- `systemctl daemon-reload` = "서비스 파일 새로 읽어라"
+- `systemctl enable` = "WSL 켜질 때 자동 실행"
+- `nginx -t` 통과 후에만 `reload` → 설정 오타로 사이트가 죽는 걸 막음.
+
+## 5. 배포 (코드를 고칠 때마다)
+
+```powershell
+.\deploy\wsl\build.ps1
+```
+
+```powershell
+wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/03-deploy.sh
+```
+
+`03-deploy.sh` 가 하는 일 = 회사 배포 체크리스트를 자동화한 것:
+
+1. **서버 백업** — 지금 돌고 있는 `app.jar` 와 화면 폴더를 `~/deploy-날짜_시간/` 에 복사
+2. **/tmp 로 올리고 md5 비교** — PC 파일과 서버 파일 지문이 다르면 중단
+3. **API 교체 + 재시작** — `systemctl restart` 후 `/api/posts` 가 200 을 줄 때까지 최대 60초 확인
+4. **화면 재료(js·css)** 먼저 복사
+5. **index.html 마지막** — 재료가 다 깔린 뒤 입구를 바꿈 + `chmod -R a+rX` (nginx 가 읽을 수 있게)
+
+> React 빌드 파일 이름에 해시가 붙어서(`index-BizjEPaJ.js`) 회사처럼 `?v=날짜` 를 손으로 바꿀 필요가 없다. 내용이 바뀌면 이름이 바뀐다.
+
+## 6. 되돌리기
+
+```bash
+# WSL 안에서 (wsl -d Ubuntu -u root)
+cp ~magnoria/deploy-<날짜_시간>/app.jar /home/magnoria/boardspring-api/app.jar
+systemctl restart boardspring-api
+rsync -a --delete ~magnoria/deploy-<날짜_시간>/web/ /var/www/boardspring/
+```
+
+DB 를 백업 시점으로 되살리기 (데이터가 백업 시점으로 돌아감 — 신중히):
+
+```bash
+systemctl stop boardspring-api
+sudo -u postgres pg_restore -d boardspring --clean /var/backups/boardspring-postgres/<파일>.dump
+systemctl start boardspring-api
+```
+
+## 7. 매일 보는 확인 명령 (보기만 함)
+
+`wsl -d Ubuntu` 로 들어가서:
+
+| 용도 | 명령 |
+| --- | --- |
+| 서비스 한 번에 | `for s in nginx boardspring-api postgresql; do echo "$s: $(systemctl is-active $s)"; done` |
+| API 상태 | `sudo systemctl status boardspring-api --no-pager \| head -5` |
+| API 로그 | `sudo journalctl -u boardspring-api -n 50 --no-pager` |
+| API 로그 실시간 | `sudo journalctl -u boardspring-api -f` |
+| nginx 오류 로그 | `sudo tail -n 30 /var/log/nginx/error.log` |
+| nginx 설정 검사 | `sudo nginx -t` |
+| DB 상태 | `pg_lsclusters` → `18 main 5432 online` |
+| DB 들어가기 | `sudo -u postgres psql -d boardspring` (`\dt` 표 목록, `\q` 나가기) |
+| 백업 목록 | `sudo ls -lh /var/backups/boardspring-postgres/` |
+| 다음 백업 시각 | `systemctl list-timers boardspring-db-backup.timer` |
+| 지금 바로 백업 | `sudo systemctl start boardspring-db-backup` |
+| 디스크 | `df -h /` |
+
+## 8. WSL 이라서 다른 점 (진짜 서버와 차이)
+
+- **WSL 이 꺼져 있으면 사이트도 꺼진다.** Windows 를 재부팅했거나 `wsl --shutdown` 후에는 `wsl -d Ubuntu` 한 번 실행하면 등록해 둔 서비스가 자동으로 다시 켜진다.
+- WSL 은 아무 창도 없으면 잠시 뒤 스스로 꺼질 수 있다. 계속 켜 두고 싶으면 우분투 창 하나를 열어 둔다.
+- 03:00 에 PC 가 꺼져 있었다면, 타이머의 `Persistent=true` 덕분에 **다음에 WSL 이 켜질 때** 놓친 백업을 실행한다.
+- `localhost` 는 Windows 와 WSL 이 공유한다. 그래서 Windows 브라우저에서 `http://localhost` 로 바로 열린다.
+- 회사 서버는 PC → `scp` 로 파일을 보내지만, WSL 은 `/mnt/c` 로 Windows 파일을 바로 읽는다. 그래서 배포 스크립트가 `/tmp` 로 **복사**하는 단계로 scp 를 흉내 낸다.
+
+## 9. 용어
+
+| 용어 | 뜻 |
+| --- | --- |
+| WSL | Windows 안에서 진짜 리눅스(우분투)를 돌리는 기능 |
+| systemd / systemctl | 리눅스의 "서비스 관리자" / 그것을 조작하는 명령 |
+| journalctl | 서비스 로그 보는 명령 |
+| 리버스 프록시 | nginx 가 요청을 받아 뒤쪽 프로그램(Spring)에 대신 전달하는 것 |
+| 프로필(prod) | Spring 이 상황별로 다른 설정 파일(`application-prod.properties`)을 쓰는 기능 |
+| 환경변수 | 프로그램 밖에서 넣어 주는 값. 비밀번호를 코드에 안 적기 위해 사용 |
+| jar | Spring 앱 전체를 묶은 실행 파일 하나 (`java -jar app.jar`) |
+| dist | React 를 빌드한 결과 (html + js + css). 서버에는 이것만 올라감 |
+| pg_dump / pg_restore | PostgreSQL 백업 / 되살리기 |
+| timer | systemd 의 예약 작업 (cron 과 비슷) |
+| 터널 (tunnel) | 내 PC 가 먼저 바깥(Cloudflare)으로 연결을 열어 두고, 바깥 요청을 그 연결로 받아오는 방식 |
+| rewrite | Vercel 이 받은 요청을 다른 주소로 몰래 넘겨 주는 설정. 브라우저 주소창은 그대로 |
+| production / preview | Vercel 의 정식 주소 배포 / 브랜치·시험용 배포 |
+
+---
+
+# 2부. 인터넷에 공개하기 — Vercel(화면) + WSL(API·DB)
+
+> 목표: 다른 사람 휴대폰에서도 `https://boardspring-wsl.vercel.app` 으로 들어와 글을 쓰면, **내 PC 의 WSL** 에 저장되게 만들기.
+> 연습용이라 **기존 운영 프로젝트 `boardspring`(GitHub master 자동 배포)은 건드리지 않고**, 새 프로젝트 `boardspring-wsl` 을 쓴다.
+
+## 10. 왜 터널이 필요한가
+
+`http://localhost` 는 **내 PC 안에서만** 통하는 주소다. Vercel 에 올린 화면은 **사용자 브라우저**에서 돌기 때문에, 그 브라우저가 내 PC 의 WSL 을 찾아올 길이 없다. 게다가 Vercel 은 https 라서 API 도 https 여야 한다(아니면 브라우저가 막음).
+
+```txt
+ [보통 서버]   사용자 ──────────────────────────▶ 서버(공인 IP, 80/443 열림)
+
+ [터널]        사용자 ──▶ Cloudflare ◀══════════ cloudflared (내 PC 의 WSL)
+                         (https 주소 발급)   ↑ 내 PC 가 "먼저" 밖으로 연결을 열어 둠
+                                             → 공유기 포트포워딩·공인 IP·인증서 필요 없음
+```
+
+| 방식 | 장점 | 단점 |
+| --- | --- | --- |
+| **빠른 터널** (지금 쓰는 것) `https://<단어4개>.trycloudflare.com` | 계정 없이 바로 | **켤 때마다 주소가 바뀜** → Vercel 다시 배포 |
+| 이름 있는 터널 | 주소 고정, 운영용 | Cloudflare 계정 + 내 도메인 필요 |
+
+### 10-1. 설치 (처음 한 번)
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/04-tunnel-setup.sh
+```
+
+스크립트가 하는 일:
+1. Cloudflare **공식 apt 저장소**를 등록하고 `apt-get install cloudflared` (서명 키로 진짜 Cloudflare 파일인지 확인)
+2. `boardspring-tunnel` 서비스 등록 → `cloudflared tunnel --url http://127.0.0.1:80` 을 항상 실행
+   - `DynamicUser=yes` = 실행할 때마다 권한 없는 임시 계정을 만들어 씀 (터널은 root 가 필요 없음)
+3. 로그에서 `https://....trycloudflare.com` 주소를 찾아 출력
+
+### 10-2. 확인
+
+```powershell
+wsl.exe -d Ubuntu -u root -- boardspring-tunnel-url
+```
+
+나온 주소를 브라우저에 열어 게시판이 보이면 성공. `<주소>/api/posts` 를 열면 글 목록 JSON 이 보인다.
+**흐름: 브라우저 → Cloudflare → cloudflared → nginx → Spring → PostgreSQL**
+
+### 10-3. 터널 관리 명령 (WSL 안에서)
+
+| 용도 | 명령 |
+| --- | --- |
+| 상태 | `sudo systemctl status boardspring-tunnel --no-pager \| head -5` |
+| 지금 주소 | `boardspring-tunnel-url` |
+| 로그 | `sudo journalctl -u boardspring-tunnel -n 30 --no-pager` |
+| 공개 중지 | `sudo systemctl stop boardspring-tunnel` (사이트는 내 PC 에서만 보이게 됨) |
+| 다시 공개 | `sudo systemctl start boardspring-tunnel` → **주소가 바뀜** → 11-3 다시 |
+| 부팅 때 자동 공개 끄기 | `sudo systemctl disable boardspring-tunnel` |
+
+## 11. Vercel 에 화면 올리기
+
+### 11-1. 구조 — rewrite 로 API 를 터널로 넘긴다
+
+```txt
+ https://boardspring-wsl.vercel.app/posts/3   → Vercel 이 index.html (React)
+ https://boardspring-wsl.vercel.app/api/posts → Vercel 이 터널 주소/api/posts 로 넘김 → WSL
+```
+
+- React 는 WSL 용과 **똑같은 빌드**(`--mode wsl`, API 주소 빈 값)를 쓴다. 화면 코드는 항상 "같은 주소의 `/api`" 만 부른다.
+- 그 `/api` 를 어디로 보낼지는 **앞단이 결정**한다: WSL 에선 nginx 가, Vercel 에선 `vercel.json` 의 rewrite 가.
+  → 브라우저 입장에선 모두 같은 주소라 **CORS 가 생기지 않는다**.
+
+`vercel-deploy.ps1` 이 만드는 `vercel.json` 예:
+
+```json
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://<터널주소>/api/:path*" },
+    { "source": "/(.*)",       "destination": "/index.html" }
+  ]
+}
+```
+
+- 위에서부터 차례로 맞춰 본다. 두 번째 줄은 nginx 의 `try_files ... /index.html` 과 같은 역할 (React 라우터 주소 새로고침용).
+- 실제 파일(`/assets/*.js` 등)은 rewrite 보다 먼저 그대로 나간다.
+
+### 11-2. 처음 한 번: Vercel CLI 로그인
+
+**내 PowerShell 창**에서 직접 실행 (브라우저가 열리면 내 Vercel 계정으로 로그인):
+
+```powershell
+npx vercel@latest login
+```
+
+- `npx` = 설치 없이 npm 패키지를 받아서 바로 실행. `vercel@latest` = Vercel 공식 CLI 최신판.
+- 로그인 정보는 `%APPDATA%\com.vercel.cli` 에 저장된다.
+
+### 11-3. 배포 (터널 주소가 바뀔 때마다)
+
+```powershell
+.\deploy\wsl\build.ps1
+```
+
+```powershell
+.\deploy\wsl\vercel-deploy.ps1
+```
+
+스크립트가 하는 일:
+1. WSL 에서 지금 터널 주소를 읽는다
+2. **저장소 밖** `%USERPROFILE%\vercel-deploy\boardspring-wsl\` 에 React `dist` 만 복사 (저장소 안이면 중단 — 11-8 사고)
+3. 그 주소로 `vercel.json` 을 만든다
+4. `vercel deploy --cwd <배포폴더> --prod --yes` — 어느 프로젝트로 갈지는 배포 폴더의 `.vercel\project.json` 에 기록돼 있다
+5. **자체 점검** — 화면 `/` 는 200, `build.gradle` 같은 저장소 파일은 404 여야 통과
+
+빌드 없이 터널 주소만 바뀐 경우엔 `vercel-deploy.ps1` 만 다시 실행하면 된다.
+
+### 11-4. 확인
+
+1. `https://boardspring-wsl.vercel.app` 접속 → 게시판이 보이는지
+2. 회원가입·로그인·글쓰기
+3. WSL 에서 들어왔는지 확인:
+   ```bash
+   sudo -u postgres psql -d boardspring -c "select id, title from posts order by id desc limit 5"
+   ```
+4. 휴대폰(와이파이 끄고 LTE)으로도 열어 보기 → 진짜 인터넷에서 되는지
+
+### 11-5. 안 될 때
+
+| 증상 | 원인·확인 |
+| --- | --- |
+| Vercel 오류 화면 `DNS_HOSTNAME_NOT_FOUND` | `vercel.json` 에 적힌 **옛 터널 주소가 사라짐**. Vercel 이 그 이름을 인터넷에서 못 찾는 것. 거의 항상 WSL 이 꺼졌다 켜져서 주소가 바뀐 경우 → 11-6 으로 WSL 을 안 꺼지게 한 뒤 11-3 다시 (실제로 겪음: 배포한 주소 `chapters-...`, 지금 주소 `gig-...`) |
+| 화면은 뜨는데 글 목록이 안 나옴 | 터널 주소가 바뀜 → `boardspring-tunnel-url` 확인 후 11-3 다시 |
+| 위와 같은데 주소는 그대로 | PC/WSL 꺼짐, 또는 API 꺼짐 → `systemctl is-active boardspring-api boardspring-tunnel nginx` |
+| 502 / 530 오류 | cloudflared 는 살아 있는데 nginx·Spring 이 응답 안 함 → nginx·API 로그 |
+| 잘 되다가 갑자기 전부 안 됨 | **WSL 이 저절로 꺼짐**(11-6). 다시 켜지면 터널 주소도 바뀜 |
+| `/posts/3` 새로고침 시 404 | `vercel.json` 의 두 번째 rewrite 빠짐 |
+| Vercel 로그인 창이 뜸 | preview 주소로 들어감(팀 보호 설정). `boardspring-wsl.vercel.app` 정식 주소로 접속 |
+
+### 11-6. WSL 이 저절로 꺼지는 문제 (실제로 겪음)
+
+WSL 은 **열린 우분투 창이 없으면 잠시 뒤 스스로 꺼진다.** 꺼지면 nginx·Spring·DB·터널이 다 멈추고, 다음에 켜질 때 터널 주소가 **새로 바뀐다.**
+(구축 중에도 `uptime` 이 `up 0 min` 으로 나오며 주소가 `conversations-...` → `suggesting-...` 으로 바뀌었다.)
+
+> 확인법: `wsl.exe -d Ubuntu -- uptime` 이 `up 0 min` 이면 방금 새로 켜진 것 = 주소가 바뀌었을 가능성이 높다.
+> 주의: `wsl.exe ... 명령` 을 한 번 실행하고 끝나는 것도 "창이 닫힌 것"과 같다. 명령이 끝나면 다시 꺼질 수 있다.
+
+해결 방법 두 가지 (**빠른 터널을 쓰는 한 2번을 추천**):
+
+1. **간단:** 공개하는 동안 우분투 창(`wsl.exe -d Ubuntu`)을 하나 열어 두고 닫지 않는다.
+2. **설정 (추천):** `C:\Users\dlfkd\.wslconfig` 파일에 아래를 넣고 `wsl --shutdown` 후 다시 켠다. 창이 없어도 WSL 이 꺼지지 않는다. (대신 PC 메모리를 계속 차지하니, 연습이 끝나면 지우거나 `wsl --shutdown`)
+   ```ini
+   [general]
+   instanceIdleTimeout=-1
+
+   [wsl2]
+   vmIdleTimeout=-1
+   ```
+
+**적용 기록 (2026-12-17):** 2번 설정을 넣고 `wsl --shutdown` → 다시 켬. 전에는 명령이 끝나고 1분 안에 꺼졌지만, 설정 후에는 창 없이 90초가 지나도 `Running` 이었고 터널 주소도 그대로였다. **주소가 이제 고정된 건 아니다.** PC 재부팅이나 `wsl --shutdown` 뒤에는 여전히 바뀌니, 그때는 11-3 을 다시 한다.
+
+설정을 원래대로 돌리려면 `.wslconfig` 에서 `instanceIdleTimeout`, `vmIdleTimeout` 두 줄을 지우고 `wsl --shutdown`.
+
+### 11-8. 사고 기록 — 저장소 전체가 Vercel 에 공개됨 (2026-12-17)
+
+**증상:** `https://boardspring-wsl.vercel.app` 이 `404 NOT_FOUND`. 그런데 `/api/posts` 는 200.
+
+**원인 찾기:** Vercel 에 올라간 파일 목록을 보니 화면 파일만이 아니라 **저장소 전체**(소스, jar, `.idea`, 설정 파일)가 올라가 있었다.
+그리고 `/src/main/resources/application-local.properties` 같은 주소가 **누구나 열 수 있는 200** 이었다.
+
+```txt
+ 배포 폴더: boardspring\build\boardspring-wsl   ← git 저장소 "안"
+ Vercel CLI: "git 저장소 안이네?" → 저장소 맨 위에 .vercel\repo.json 생성
+             { "name": "boardspring-wsl", "directory": "." }   ← 저장소 전체 = 이 프로젝트
+ → 다음 배포부터 저장소 전체를 업로드, 맨 위(index.html 없음)를 사이트로 내보냄 → 404
+ → 대신 모든 파일이 그 경로 그대로 공개
+```
+
+**조치 순서 (실무에서도 이 순서):**
+1. **노출부터 막기** — Vercel 프로젝트 `boardspring-wsl` 일시정지(Pause) → 모든 주소 503 확인. 지우기보다 먼저, 되돌릴 수 있는 방법으로 빠르게.
+2. **무엇이 새었는지 확인** — 값은 화면에 찍지 않고 "어떤 종류의 비밀이 어느 파일에" 만 확인.
+3. **원인 제거** — 저장소 맨 위 `.vercel\` 삭제, 배포 폴더를 저장소 밖(`%USERPROFILE%\vercel-deploy\boardspring-wsl`)으로.
+4. **재발 방지** — `vercel-deploy.ps1` 에 (a) 저장소 안이면 중단, (b) 올릴 파일 목록 출력, (c) 배포 후 `build.gradle` 등이 열리면 실패 처리.
+5. **새어 나간 비밀 교체** — 아래 표.
+6. **문제 배포 삭제** — 새어 나간 파일이 든 옛 배포 기록 지우기.
+
+**새어 나간 것과 할 일:**
+
+| 파일 | 들어 있던 것 | 할 일 |
+| --- | --- | --- |
+| `application-local.properties` | 로컬 MySQL 비밀번호, JWT 키 | MySQL 비밀번호 변경 (같은 비밀번호를 다른 곳에도 쓰면 거기도) |
+| `application.properties` | DB 비밀번호, JWT 키 | 이미 GitHub 에도 올라가 있던 파일. 실제로 쓰는 값이면 변경하고, 값은 환경변수로 옮기기 |
+| `.idea/shelf/.../shelved.patch` | DB 비밀번호 1개 (IntelliJ "Shelve" 기록) | 어느 DB 것인지 확인 후 변경 (Render·Supabase 라면 꼭) |
+| jar, 소스 코드 | 코드 전체 | 비밀이 코드에 없으면 큰 문제 없음 |
+| **WSL 서버 비밀** `/etc/boardspring/boardspring.env` | — | 저장소 밖이라 **안 새었음** |
+
+**점검 스크립트가 틀린 경보를 낸 일 (같은 날):** 다시 배포한 뒤 자체 점검이 "`/build.gradle` 이 공개되어 있습니다" 라고 경고했다.
+실제로 열어 보니 내용은 React 화면(`index.html`)이었다. `vercel.json` 의 `/(.*) → /index.html` 규칙은 **없는 주소에도 200 + index.html** 을 돌려주므로, 상태 코드만 보면 모든 주소가 "열림"으로 보인다.
+→ 점검은 **내용**으로 해야 한다 (React 화면이면 정상, 다른 내용이면 노출). 스크립트를 그렇게 고쳤다.
+경보가 울리면 당황하지 말고 **직접 열어서 내용을 확인** → 진짜인지 판단하는 것도 실무 순서다.
+
+**배운 점:**
+- 배포 도구는 "내가 준 폴더" 가 아니라 **자기 기준(git 저장소 맨 위)** 으로 범위를 정할 수 있다. 무엇이 올라가는지 **목록으로 확인**하고, 올린 뒤 **밖에서 직접 열어 보는** 단계가 필요하다.
+- 비밀번호를 파일에 적어 두면 언젠가 어딘가로 따라간다. 회사 서버처럼 `.env`·환경변수로, 저장소 밖에 둔다.
+
+### 11-7. 공개할 때 주의
+
+- 주소를 아는 사람은 **누구나 회원가입·글쓰기**가 된다. 연습이 끝나면 `sudo systemctl stop boardspring-tunnel`.
+- 밖으로 열리는 건 nginx(80) 하나뿐. PostgreSQL(5432)·Spring(8080)은 `127.0.0.1` 에만 열려 있어 직접 접근 불가.
+- PC·WSL 이 꺼지면 화면은 Vercel 에서 계속 뜨지만 **로그인·글 목록은 멈춘다**. 항상 켜진 운영이 필요하면 Render + Supabase 구성으로.
+
+---
+
+# 3부. 회원가입 관리자 승인
+
+> 목표: 공개된 사이트에 **아무나 가입해서 글을 쓰지 못하게** 한다. 가입하면 "승인 대기"가 되고, 관리자가 승인해야 로그인된다. 회사 내부 시스템에서 흔히 쓰는 방식이다.
+
+## 12. 흐름
+
+```txt
+ [가입]    회원가입 → users 에 status = PENDING 으로 저장 → "관리자 승인 후 로그인할 수 있습니다"
+ [로그인]  비밀번호 확인 → status 확인
+             PENDING  → 403 "관리자 승인 대기 중입니다"
+             REJECTED → 403 "가입이 거절된 계정입니다"
+             APPROVED → 토큰 발급 (토큰 안에 role 도 넣음)
+ [관리자]  상단 "회원 관리" → 승인 대기 목록 → 승인 / 거절
+```
+
+### 12-1. 무엇이 바뀌었나
+
+**DB** — `users` 표에 칸 3개
+
+| 칸 | 값 | 뜻 |
+| --- | --- | --- |
+| `role` | `USER` / `ADMIN` | 관리자인지 |
+| `status` | `PENDING` / `APPROVED` / `REJECTED` | 승인 상태 |
+| `created_at` | 시각 | 가입 신청 시각 |
+
+**서버 (Spring)**
+
+| 파일 | 바뀐 점 |
+| --- | --- |
+| `entity/UserRole`, `entity/UserStatus` | 새 enum — 정해진 값만 쓰게 |
+| `entity/User` | 위 3칸 + `approve()`, `reject()`. 새 회원 기본값 `PENDING` |
+| `service/UserService` | 가입 응답에 안내 문구. 로그인 때 **비밀번호 확인 후** 상태 확인 |
+| `jwt/JwtUtil` | 토큰에 `role` 넣기 |
+| `config/JwtFilter` | 토큰의 role → `ROLE_ADMIN` 권한으로 바꿔서 Spring Security 에 알려 줌 |
+| `config/SecurityConfig` | `/api/admin/**` 는 `hasRole("ADMIN")` 만 통과 |
+| `controller/AdminController`, `service/AdminService` | 목록·승인·거절 API. 자기 자신은 못 바꿈 |
+| `exception/*` | 오류를 `{ "message": "..." }` + 알맞은 상태 코드(400/403)로 돌려줌 |
+
+**화면 (React)**
+
+| 파일 | 바뀐 점 |
+| --- | --- |
+| `api/auth.js` | 오류 JSON 에서 `message` 만 꺼내고, 상태 코드를 `error.status` 로 전달 |
+| `pages/SignupPage` | 승인 안내 문구 |
+| `pages/LoginPage` | 403 이면 서버 문구(승인 대기·거절) 그대로 표시. `role` 저장 |
+| `components/Layout` | 관리자에게만 "회원 관리" 메뉴 |
+| `pages/AdminUsersPage` | 새 화면 `/admin/users` — 승인 대기/전체, 승인·거절 버튼 |
+
+### 12-2. 꼭 이해할 보안 포인트
+
+1. **화면에서 메뉴를 숨기는 건 보안이 아니다.** 누구나 개발자 도구로 `/admin/users` 에 들어갈 수 있다. 진짜 보호는 서버의 `hasRole("ADMIN")` 이다. (시험: 일반 회원 토큰으로 `/api/admin/users` → 403)
+2. **비밀번호를 먼저 확인하고, 그다음 상태를 본다.** 순서가 반대면 비밀번호를 몰라도 "이 이메일은 승인 대기 중"이라는 정보가 새어 나간다.
+3. **첫 관리자는 화면에서 못 만든다.** "관리자를 만드는 권한"은 관리자에게만 있어야 하므로, 맨 처음 한 명은 서버에 들어갈 수 있는 사람이 DB 에서 직접 지정한다(12-4).
+4. **토큰의 한계:** 역할을 토큰에 넣었기 때문에, 관리자를 일반 회원으로 내려도 **이미 받은 토큰은 만료(1시간)까지 관리자 권한을 가진다.** 실무에선 만료를 짧게 하거나 요청마다 DB 를 다시 확인한다.
+
+### 12-3. 배포 순서 (이미 적용 완료 — 다시 해 볼 때 참고)
+
+회사 가이드와 같은 **SQL → API → 화면** 순서.
+
+**① SQL** — 새 API 가 새 칸을 읽으므로 DB 먼저
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON_ERROR_STOP=1 < /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/2026-12-17_user_approval.sql"
+```
+
+- 기존 회원은 `APPROVED` 로 채운다(이미 쓰던 사람이 갑자기 못 들어오면 안 되니까). 그 뒤 기본값만 `PENDING` 으로 바꾼다.
+- `IF NOT EXISTS` 라서 두 번 실행해도 안전하다.
+- `-f 파일` 대신 `< 파일` 을 쓰는 이유: 회사 가이드 4-6과 같음 (postgres 계정이 파일을 못 읽는 문제 피하기).
+
+**② API + ③ 화면**
+
+```powershell
+.\deploy\wsl\build.ps1
+```
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/03-deploy.sh
+```
+
+**④ Vercel 화면도 새로** (새 화면 파일을 Vercel 에도 올려야 함)
+
+```powershell
+.\deploy\wsl\vercel-deploy.ps1
+```
+
+### 12-4. 첫 관리자 만들기 — 직접 해 볼 것
+
+시험 계정은 모두 지웠다. 지금 DB 는 비어 있다.
+
+1. `http://localhost/signup` 에서 **내 계정**으로 가입 → "승인 대기" 안내가 뜬다
+2. 로그인해 보면 "관리자 승인 대기 중입니다" (정상)
+3. 내 이메일을 관리자로 지정 (이메일 부분만 바꾸기, 작은따옴표 유지):
+   ```powershell
+   wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON_ERROR_STOP=1 -v email=\""'내이메일@example.com'\"" < /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/make-admin.sql"
+   ```
+   결과 표에 `ADMIN | APPROVED` 가 나오면 성공. `(0 rows)` 면 이메일 오타.
+4. 로그인 → 상단에 **회원 관리** 메뉴가 보인다
+5. 다른 브라우저(시크릿 창)에서 다른 이메일로 가입 → 관리자 화면 "승인 대기"에 나타남 → 승인 → 그 계정으로 로그인 되는지 확인
+
+### 12-5. 직접 API 로 시험해 보기 (선택)
+
+| 요청 | 기대 결과 |
+| --- | --- |
+| 가입 `POST /api/users/signup` | 201, `"status":"PENDING"` |
+| 승인 전 로그인 | 403 `관리자 승인 대기 중입니다` |
+| 비밀번호 틀림 | 400 `이메일 또는 비밀번호가 올바르지 않습니다` |
+| 토큰 없이 `GET /api/admin/users` | 403 |
+| 일반 회원 토큰으로 같은 요청 | 403 |
+| 관리자 토큰으로 `GET /api/admin/users?status=PENDING` | 200, 대기 목록 |
+| `POST /api/admin/users/{id}/approve` | 200, `"status":"APPROVED"` |
+| 관리자가 자기 자신을 거절 | 400 `자기 자신의 상태는 바꿀 수 없습니다` |
+| 거절된 계정 로그인 | 403 `가입이 거절된 계정입니다` |
+
+(2026-12-17 구축 때 위 표를 모두 시험해서 통과했다.)
+
+### 12-6. 로컬 개발(MySQL·H2)에서는
+
+- **H2**(기본 프로필): 실행할 때마다 표를 새로 만드므로 따로 할 일 없음. 단, 관리자는 매번 없으니 시험하려면 H2 콘솔이나 `data.sql` 로 지정.
+- **MySQL**(`local` 프로필): JPA 가 칸을 추가하지만 **기존 회원은 status 가 비어(NULL) 로그인이 막힌다.** 한 번 실행:
+  ```sql
+  UPDATE users SET role = 'USER' WHERE role IS NULL;
+  UPDATE users SET status = 'APPROVED' WHERE status IS NULL;
+  ```
+
+---
+
+# 4부. 코드를 고치면 언제 반영되나 — 수동 배포와 자동 배포
+
+## 13. 지금 구조: 전부 "수동 배포"
+
+**코드를 고치고 저장해도 서버와 Vercel 은 저절로 바뀌지 않는다.** 결과물을 만들어(빌드) 올려야(배포) 바뀐다. 회사 서버도 scp 로 직접 올리므로 같은 방식이다.
+
+| 어디 | 무엇이 올라가나 | 반영 방법 |
+| --- | --- | --- |
+| WSL 서버 (`http://localhost`) | `app.jar` + React `dist` | `build.ps1` → `03-deploy.sh` |
+| Vercel 연습 프로젝트 `boardspring-wsl` | React `dist` + `vercel.json` | `vercel-deploy.ps1` |
+| Vercel 운영 프로젝트 `boardspring` | (GitHub 소스를 Vercel 이 직접 빌드) | **`master` 에 push 하면 자동** |
+
+### 13-1. 코드를 고친 뒤 순서
+
+```powershell
+.\deploy\wsl\build.ps1
+```
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/03-deploy.sh
+```
+
+```powershell
+.\deploy\wsl\vercel-deploy.ps1
+```
+
+| 무엇을 고쳤나 | 필요한 단계 |
+| --- | --- |
+| Java (Spring) 만 | 1 → 2. Vercel 은 화면이 그대로라 안 해도 됨 (API 는 터널로 WSL 을 부르므로 바로 새 API 를 씀) |
+| React (jsx·css) 만 | 1 → 2 → 3. 둘 다 화면 파일을 따로 갖고 있으므로 **두 군데 모두** 올려야 함 |
+| DB 칸 추가 | **SQL 먼저** (12-3 ①) → 1 → 2 → 3 |
+| 아무것도 안 고쳤는데 터널 주소만 바뀜 | 3 만 |
+
+### 13-2. 왜 `boardspring` 은 자동이고 `boardspring-wsl` 은 수동인가
+
+| | `boardspring` (운영) | `boardspring-wsl` (연습) |
+| --- | --- | --- |
+| 연결 | GitHub `magnoria/boardspring` 과 연결 | 연결 없음 — 내 PC 폴더를 CLI 로 업로드 |
+| 배포 시점 | `master` push → 운영 배포 / 다른 브랜치 push → 미리보기(preview) 배포 | `vercel-deploy.ps1` 실행할 때만 |
+| API 주소 | Vercel 환경변수 `VITE_API_BASE_URL` | `vercel.json` rewrite (터널 주소) |
+
+- Vercel 은 GitHub 에 **웹훅**(push 가 일어나면 알려 주는 연결)을 걸어 두고, 알림이 오면 소스를 받아 직접 빌드한다. 이것이 "자동 배포".
+- `boardspring-wsl` 은 Vercel 입장에서 그냥 업로드된 파일 묶음이라, 코드가 바뀌었는지 알 방법이 없다.
+- **주의:** 운영 프로젝트는 `master` 에 push 하는 순간 실제 사이트가 바뀐다. 연습 중인 코드를 `master` 에 올리면 그대로 운영에 나간다 → 연습은 다른 브랜치에서.
+
+## 14. 자동으로 바꾸려면 (다음 단계 공부)
+
+### 14-1. 화면 자동 배포 — 걸림돌은 "바뀌는 터널 주소"
+
+`boardspring-wsl` 도 GitHub 과 연결하면 push 때 자동 배포된다. 하지만 지금은 **빠른 터널 주소가 WSL 을 켤 때마다 바뀌어서**, `vercel.json` 의 주소를 매번 고쳐 커밋해야 한다 → 자동 배포의 의미가 없다.
+
+순서:
+1. **이름 있는 터널**로 바꿔 주소 고정 (Cloudflare 계정 + 도메인 필요). 예: `api.내도메인.com`
+2. 고정 주소를 넣은 `vercel.json` 을 저장소에 커밋
+3. Vercel 프로젝트를 GitHub 저장소·브랜치와 연결 → 이후 **push 만 하면 화면 자동 배포**
+
+### 14-2. 서버(Spring) 자동 배포 — CI/CD
+
+화면을 자동으로 해도 **WSL 의 `app.jar` 는 여전히 수동**이다. 서버까지 자동으로 하려면 CI/CD 가 필요하다.
+
+```txt
+ push → GitHub Actions(빌드·테스트) → 결과물(jar)을 서버로 전송 → 서버에서 03-deploy 와 같은 단계 실행
+```
+
+- CI (Continuous Integration): push 할 때마다 자동으로 빌드·테스트
+- CD (Continuous Deployment): 통과하면 자동으로 서버에 배포
+- WSL 은 내 PC 안이라 GitHub 이 직접 들어올 수 없다 → 내 PC 에 **self-hosted runner** 를 두거나, 터널을 통해 배포 신호를 받는 방식이 필요
+
+### 14-3. 지금은 왜 수동이 좋은가
+
+- 무엇이 **어디에** 올라가는지(jar 는 WSL, dist 는 WSL 과 Vercel 두 곳) 눈으로 확인하며 익힐 수 있다.
+- 배포 스크립트의 단계(백업 → md5 → 재시작 → 확인 → 화면 → index.html)가 나중에 CI/CD 에 그대로 옮겨진다. 자동화는 **수동 순서를 정확히 아는 것**에서 시작한다.
+
+---
+
+# 5부. 화면 크기에 자동으로 맞추기 (반응형)
+
+## 15. 반응형이 하는 일
+
+같은 HTML 을 쓰고, **CSS 가 화면 너비를 보고** 배치를 바꾼다. 서버·API 는 그대로다.
+
+```txt
+ 화면 너비        메뉴바                     게시글·회원 표
+ ~768px          위쪽 막대 + ☰ 로 펼침        카드 목록 (한 줄 = 한 장)
+ 769~1024px      왼쪽, 폭 200px              표
+ 1025px~         왼쪽, 폭 240px              표
+ 1440px~         왼쪽, 폭 260px              표
+ 2000px~         왼쪽, 폭 300px + 글자 18px   표  (고해상도 노트북·QHD 모니터)
+```
+
+전체 폭은 `width: calc(100% - clamp(24px, 5vw, 128px))` — 양옆 여백만 조금 남기고 화면 폭을 다 쓴다 (어느 크기에서도 약 95%).
+
+**시행착오 기록:**
+1. 처음엔 `1280px` 고정 → 1920px 모니터에서 양쪽이 300px 씩 빔.
+2. `min(92vw, 1760px)` 로 상한을 둠 → 그래도 **고해상도 노트북(브라우저 기준 2560px)** 에서는 1760px 에서 멈춰 화면의 69% 만 씀.
+   (`Ctrl+F5` 로도 안 바뀌어서 캐시 문제가 아니라 상한 문제였음 — 화면 비율 69% = 1760 ÷ 2560 으로 확인)
+3. 상한을 없애고, 2000px 이상에서는 글자·메뉴바를 같이 키워 휑하지 않게 함.
+
+**내 화면이 브라우저 기준 몇 px 인지 확인:** 크롬 `F12` → Console 에 `innerWidth` 입력.
+
+### 15-1. 어떻게 동작하나
+
+1. **viewport 태그** — `index.html` 의 `<meta name="viewport" content="width=device-width">`.
+   이게 없으면 휴대폰이 PC 화면(980px)으로 그려 놓고 축소해서 글씨가 깨알처럼 보인다.
+2. **미디어 쿼리** — `@media (max-width: 768px) { ... }` = "너비가 768px 이하일 때만 이 규칙 적용".
+3. **표 → 카드** — 휴대폰에서는 `table, tr, td` 를 전부 `display: block` 으로 바꿔 줄마다 카드가 되게 한다.
+   머리줄(`thead`)은 숨기고, 대신 칸마다 붙인 이름표를 앞에 보여 준다.
+   ```jsx
+   <td data-label="신청일">2026-12-17 21:13</td>
+   ```
+   ```css
+   .card-table td[data-label]::before { content: attr(data-label); }  /* → "신청일   2026-12-17 21:13" */
+   ```
+4. **넘침 방지** — 긴 제목·이메일은 `overflow-wrap: anywhere` 로 줄바꿈, 이미지는 `max-width: 100%`.
+
+### 15-2. 고친 파일
+
+| 파일 | 바뀐 것 |
+| --- | --- |
+| `src/main/reactapp/src/styles.css` | 맨 아래 "반응형" 구역: 태블릿 폭, 휴대폰 카드, 버튼 크기 통일 |
+| `pages/PostListPage.jsx` | 표에 `post-table`, 칸에 `cell-no` / `cell-writer` (카드에서 번호·작성자를 아래 한 줄로) |
+| `pages/AdminUsersPage.jsx` | 표에 `card-table`, 칸마다 `data-label` (카드에서 "라벨 : 값") |
+
+### 15-3. 직접 확인하는 법
+
+- 크롬에서 `F12` → 왼쪽 위 휴대폰 모양 아이콘(`Ctrl+Shift+M`) → 위쪽에서 기기(iPhone 등) 선택.
+- 창 너비를 손으로 줄였다 늘려 보면 768px·1024px 에서 배치가 바뀌는 게 보인다.
+- 확인한 크기: 375(휴대폰), 768(태블릿), 1024, 1440. 휴대폰 너비에서 모든 페이지에 **가로 스크롤 없음**.
+
+### 15-4. 반영 순서 (화면만 바뀌었으므로)
+
+```powershell
+.\deploy\wsl\build.ps1                                                     # jar + dist
+wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/03-deploy.sh   # WSL (jar 는 같으면 그대로)
+.\deploy\wsl\vercel-deploy.ps1                                             # Vercel
+```
+
+### 15-5. 배포했는데 화면이 그대로일 때 (브라우저 캐시)
+
+**증상:** 서버에는 새 CSS 가 있는데(`curl http://localhost/` 로 보면 새 파일 이름) 내 크롬에서는 예전 모습.
+
+**원인:** 브라우저가 예전 `index.html` 을 저장해 두고 재사용 → 그 안에 적힌 예전 css 파일을 계속 씀.
+nginx 가 `index.html` 에 캐시 규칙을 안 주면 브라우저가 "한동안 써도 되겠지" 하고 알아서 재사용한다.
+
+**해결 (서버):** `boardspring-nginx.conf` 의 `location /` 에 `add_header Cache-Control "no-cache";`
+→ index.html 은 매번 "바뀌었나?" 확인. js·css 는 이름에 해시가 붙어 있으니 30일 캐시해도 안전(이름이 바뀌면 새 파일).
+적용: `sudo cp deploy/wsl/boardspring-nginx.conf /etc/nginx/sites-available/boardspring && sudo nginx -t && sudo systemctl reload nginx`
+
+**해결 (지금 내 브라우저):** 이미 저장된 예전 파일은 한 번 `Ctrl + F5`(강력 새로고침)로 버린다.
+
+**실무 규칙:** `index.html` = 캐시 안 함 / 해시 붙은 `assets` = 오래 캐시. Vercel 은 기본으로 이렇게 해 준다.
+
+## 16. 캐릭터 배너
+
+모든 화면의 본문 맨 위에 인사말과 여우 캐릭터 배너가 나온다.
+
+### 16-1. 파일
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `src/main/reactapp/public/mascot/*.webp` | 캐릭터 스티커 5장 (배경 투명, 각 12~16KB) |
+| `src/components/Banner.jsx` | 시간대별 인사말 + 로그인한 이름 + 캐릭터 |
+| `src/components/Layout.jsx` | `<main>` 안 맨 위에 `<Banner />` |
+| `src/styles.css` 맨 아래 "배너" 구역 | 배경 그라데이션, 등장 애니메이션, 화면 크기별 캐릭터 수 |
+
+### 16-2. 알아 둘 것
+
+- **`public/` 폴더** 에 넣은 파일은 빌드할 때 이름 그대로 `dist/` 에 복사되고, `/mascot/wave.webp` 주소로 열린다.
+  (`src/assets/` 에 넣고 `import` 하면 이름에 해시가 붙는다 — 둘 다 쓰이는 방식)
+- **그림 준비:** 스티커 한 장(1024×1024)에서 캐릭터마다 잘라 내고, 테두리에서 배경색을 채우기(flood fill)로 지워 투명하게 만든 뒤 webp 로 줄였다 (PNG 100KB → webp 15KB).
+- **화면 크기별:** PC 5마리 → 태블릿(≤1024px) 4마리 → 휴대폰(≤768px) 3마리, 글 아래 가운데. `img:nth-child(n + 4) { display: none }` = 4번째부터 숨김.
+- **애니메이션:** 들어올 때 하나씩 통통 튀어 오름(`--i` 로 순서마다 90ms 늦게), 마우스를 올리면 살짝 점프.
+  `animation-fill-mode: both` 로 두면 끝난 뒤에도 애니메이션 값이 남아 hover 움직임을 막아서 `backwards` 로 썼다.
+  윈도우 "애니메이션 효과 끄기" 를 켠 사람에겐 `prefers-reduced-motion` 으로 끈다.
+- **바꾸고 싶으면:** 그림은 `public/mascot/` 파일 교체, 문구는 `Banner.jsx` 의 `greeting()` 과 `banner-sub`.
+
+---
+
+# 6부. 공지사항을 관리자가 직접 바꾸기
+
+## 17. 무엇이 바뀌었나
+
+**전:** 공지 글이 `NoticePage.jsx` 코드에 박혀 있음 → 한 글자 고치려 해도 코드 수정 + 빌드 + 배포.
+**후:** 공지를 DB(`notices` 테이블)에 저장 → **관리자가 화면에서** 작성·수정·삭제. 배포 필요 없음.
+
+```txt
+ 누가          공지 보기          공지 작성·수정·삭제
+ 로그인 안 함   O                  X (버튼 안 보임, API 403)
+ 일반 회원      O                  X (버튼 안 보임, API 403)
+ 관리자         O                  O
+```
+
+### 17-1. 권한을 어떻게 나눴나 (핵심)
+
+주소를 둘로 나눴다.
+
+| 주소 | 하는 일 | 보안 규칙 (SecurityConfig) |
+| --- | --- | --- |
+| `GET /api/notices`, `GET /api/notices/{id}` | 목록·보기 | `permitAll` — 누구나 |
+| `POST /api/admin/notices` | 작성 | `/api/admin/**` → `hasRole("ADMIN")` |
+| `PUT /api/admin/notices/{id}` | 수정 | 〃 |
+| `DELETE /api/admin/notices/{id}` | 삭제 | 〃 |
+
+쓰기 주소를 `/api/admin/` 아래에 두었기 때문에, 3부에서 만든 **관리자 규칙 한 줄이 그대로 공지도 지켜 준다**. 새 보안 코드를 거의 안 썼다.
+
+화면의 버튼 숨기기(`isAdmin()`)는 **보기 좋게 하는 것일 뿐**이다. 진짜 막는 건 서버다 — 일반 회원이 주소를 직접 쳐서 요청해도 403.
+
+### 17-2. 파일
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `entity/Notice.java` | 공지 (제목, 내용, 마지막 작성 관리자, 작성일, 수정일) |
+| `repository/NoticeRepository.java` | 최신순 목록 |
+| `dto/NoticeRequest.java`, `NoticeResponse.java` | 요청 / 응답 모양 (record) |
+| `service/NoticeService.java` | 제목·내용 빈칸 검사(400), 작성·수정·삭제 |
+| `controller/NoticeController.java` | 위 표의 주소 5개 |
+| `config/SecurityConfig.java` | `GET /api/notices/**` 누구나 허용 한 줄 |
+| `pages/NoticePage.jsx` | `/notice` 공지 목록 (+관리자 "공지 작성" 버튼) |
+| `pages/NoticeDetailPage.jsx` | `/notices/:id` 공지 보기 (+관리자 수정·삭제) |
+| `pages/NoticeFormPage.jsx` | `/notices/new`, `/notices/:id/edit` 작성·수정 겸용 |
+| `pages/PostListPage.jsx` | 고정돼 있던 공지 한 줄 → DB 공지를 맨 위에 고정 |
+| `components/LinkifiedText.jsx` | 본문의 `https://...` 를 링크로 (HTML 을 그대로 넣지 않아 안전) |
+| `deploy/wsl/sql/2026-12-17_notices.sql` | 테이블 생성 + 기존 공지 글 옮기기 |
+
+### 17-3. 배포 순서 (회사 순서: SQL → API → 화면)
+
+```powershell
+wsl -d Ubuntu -u postgres -- psql -d boardspring -f /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/2026-12-17_notices.sql
+.\deploy\wsl\build.ps1
+wsl -d Ubuntu -u root -- bash /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/03-deploy.sh
+.\deploy\wsl\vercel-deploy.ps1
+```
+
+SQL 을 먼저 넣는 이유: 새 API 가 켜지자마자 `notices` 테이블을 찾기 때문. (JPA `ddl-auto=update` 가 만들어 주기도 하지만, 회사처럼 **SQL 파일로 기록을 남기고** 기존 공지 옮기기까지 한 번에 하려고.)
+이 SQL 은 여러 번 실행해도 안전하다 (`IF NOT EXISTS`, 비어 있을 때만 첫 공지 넣기).
+
+### 17-4. 확인한 것 (11개 모두 통과)
+
+| # | 요청 | 결과 |
+| --- | --- | --- |
+| 1 | 공지 목록, 로그인 없이 | 200 |
+| 2 | 공지 작성, 로그인 없이 | 403 |
+| 3 / 5 / 6 | 일반 회원이 작성 / 수정 / 삭제 | 403 |
+| 4 | 관리자 작성 | 201 |
+| 7 | 관리자 수정 | 200, 수정일 바뀜 |
+| 8 | 제목 빈칸 | 400 "제목을 입력하세요." |
+| 9 | 관리자 삭제 | 204 |
+| 10 | 삭제된 공지 보기 | 400 "해당 공지가 존재하지 않습니다." |
+| 11 | 게시글 목록 (기존 기능) | 200 |
+
+### 17-5. 쓰는 법
+
+관리자로 로그인 → 왼쪽 **📌 공지사항** → **✏️ 공지 작성**. 기존 공지는 제목 클릭 → **수정**.
+공지는 게시글 목록 맨 위에 주황 배경으로 고정된다.
+
+---
+
+# 7부. 글쓰기 화면 다듬기
+
+## 18. 공통 글쓰기 폼 (PostEditor)
+
+글 작성 · 글 수정 · 공지 작성/수정 세 화면이 모양이 제각각이던 것을 **컴포넌트 하나**(`components/PostEditor.jsx`)로 합쳤다.
+한 곳만 고치면 세 화면이 같이 바뀐다 — React 에서 컴포넌트를 나누는 가장 큰 이유.
+
+### 18-1. 기능
+
+| 기능 | 설명 |
+| --- | --- |
+| 큰 제목 칸 | 테두리 없이 크게, 아래 선만. 오른쪽에 `12 / 200` 글자 수 (180자 넘으면 주황) |
+| 작성 / 미리보기 탭 | 미리보기는 실제 글 보기와 같은 모양 (줄바꿈, 링크) |
+| 자동 높이 | 내용을 쓰는 만큼 칸이 늘어남 (스크롤바 없음) |
+| `Ctrl + Enter` | 바로 등록. 휴대폰에서는 안내 문구 숨김 |
+| 빈칸 방지 | 제목·내용이 비어 있으면 등록 버튼이 흐리게 꺼짐 |
+| 중복 등록 방지 | 저장 중에는 버튼이 "등록 중..." 으로 바뀌고 다시 안 눌림 |
+| 나가기 확인 | 쓰던 내용이 있는데 취소 → "작성 중인 내용이 사라집니다" / 새로고침·창 닫기 → 브라우저 확인 창 |
+| 오류 표시 | 실패하면 alert 대신 폼 안에 빨간 상자로 (서버 메시지 그대로) |
+| 로그인 안 함 | 글 작성 화면에 폼 대신 "로그인하러 가기" 버튼 |
+
+등록하면 목록이 아니라 **방금 쓴 글**로 이동한다. 글 보기 화면에서도 본문의 `https://` 주소가 링크가 되도록 맞췄다 (미리보기와 같게).
+
+### 18-2. 쓰는 법 (props)
+
+```jsx
+<PostEditor
+  kicker="📋 자유게시판"      // 제목 위 작은 글씨
+  heading="새 글 쓰기"
+  initial={post}             // 수정일 때 원래 글 { title, content }
+  submitLabel="등록"
+  onSubmit={async (form) => { await apiFetch(...) }}   // 실패하면 throw → 폼에 오류 표시
+  onCancel={() => navigate(-1)}
+/>
+```
+
+수정 화면은 원래 글을 **다 불러온 뒤에** `PostEditor` 를 그린다. 그래야 처음 값으로 바로 채울 수 있다 (불러오기 전엔 "불러오는 중...").
+
+### 18-3. 고친 파일
+
+`components/PostEditor.jsx`(새로), `pages/PostCreatePage.jsx`, `pages/PostEditPage.jsx`, `pages/NoticeFormPage.jsx`, `pages/PostDetailPage.jsx`(링크), `styles.css` 맨 아래 "글쓰기 폼" 구역.
+화면만 바뀌었으므로 반영은 `build.ps1` → `03-deploy.sh` → `vercel-deploy.ps1`.
+
+---
+
+# 8부. 포트폴리오 사이트로 만들기
+
+## 19. 프로젝트 소개 페이지 + 체험 계정
+
+면접관 같은 방문자가 **(1) 무엇을 만들었는지 읽고 (2) 바로 써 볼 수 있게** 두 가지를 더했다.
+
+### 19-1. 방문자 동선
+
+```txt
+ 처음 들어옴 (/)
+   └ 배너: [🧭 프로젝트 소개] [🚀 체험 계정으로 둘러보기]   ← 로그인 전에만 보임
+ /about 프로젝트 소개
+   ├ 한 줄 소개 + [체험 계정으로 둘러보기] [게시판 보기] [GitHub]
+   ├ 기술 스택 / 구조(요청이 지나가는 길) / 구현한 기능
+   ├ 회사 서버 방식의 배포 순서
+   └ 문제 해결 기록 (눌러서 펼침)
+ /login
+   └ 아래에 "체험 계정으로 둘러보기" 상자
+```
+
+소개 내용은 `pages/AboutPage.jsx` 위쪽 배열(`STACK`, `FLOW`, `FEATURES`, `OPS`, `TROUBLES`)만 고치면 바뀐다.
+
+### 19-2. 체험 계정은 어떻게 동작하나
+
+| 항목 | 내용 |
+| --- | --- |
+| 만들어지는 때 | API 가 켜질 때 `DemoAccountInitializer` 가 없으면 만듦 (이름 "체험 계정", 일반 회원, 승인됨) |
+| 비밀번호 | 무작위 → **아무도 모름**. 그래서 일반 로그인으로는 못 들어감 |
+| 로그인 | `POST /api/users/demo-login` → 체험 계정 토큰 발급 (버튼 하나) |
+| 할 수 있는 것 | 글 쓰기, 자기 글 수정·삭제, 공지 읽기 |
+| 못 하는 것 | 회원 관리, 공지 작성·수정·삭제 (모두 403) |
+| 끄는 법 | ① 관리자 화면에서 체험 계정을 **거절** → 체험 로그인 403 (다시 승인하면 켜짐) ② 환경 변수 `DEMO_ENABLED=false` |
+
+### 19-3. 장난 글 대비 — 관리자는 남의 글도 삭제
+
+누구나 체험 계정으로 글을 쓸 수 있으므로, **관리자는 다른 사람 글을 삭제**할 수 있게 했다 (수정은 여전히 본인만).
+서버(`PostService.deletePost`)가 토큰의 role 이 ADMIN 이면 주인 확인을 건너뛰고, 화면(글 보기)도 관리자에게 삭제 버튼을 보여 준다.
+
+### 19-4. 확인한 것
+
+| # | 요청 | 결과 |
+| --- | --- | --- |
+| 1 | 체험 로그인 | 200, role USER |
+| 2 | 체험 계정 글쓰기 | 201 |
+| 3 / 4 | 체험 계정 → 회원 관리 / 공지 작성 | 403 / 403 |
+| 5 | 일반 회원이 남의 글 삭제 | 400 "본인 글만…" |
+| 6 | 관리자가 남의 글 **수정** | 400 (수정은 본인만) |
+| 7 | 관리자가 남의 글 삭제 | 200 |
+| 8 | 체험 계정 거절 후 체험 로그인 | 403 "지금은 체험 계정을 사용할 수 없습니다." |
+| 9 | 다시 승인 후 체험 로그인 | 200 |
+
+화면: 소개 페이지 PC(1440)·휴대폰(375) 가로 스크롤 없음, 휴대폰에서 구조도는 세로 화살표, 로그인 화면 체험 버튼 → "체험 계정 님" 으로 들어가고 회원 관리 메뉴 없음.
+
+### 19-5. 고친 파일
+
+- 서버: `config/DemoAccountInitializer.java`(새로), `UserService.demoLogin()`, `UserController` `/demo-login`, `SecurityConfig`(demo-login 허용), `JwtUtil.getRole()`, `PostService.deletePost`(관리자 삭제)
+- 화면: `pages/AboutPage.jsx`(새로), `components/DemoLoginButton.jsx`(새로), `LoginPage.jsx`, `Banner.jsx`(방문자 링크), `Layout.jsx`(🧭 프로젝트 소개 메뉴, 소개 페이지에선 배너 생략), `PostDetailPage.jsx`(관리자 삭제 버튼), `App.jsx`(/about), `styles.css` "프로젝트 소개" 구역
+- DB 변경 없음 (체험 계정은 서버가 켜질 때 users 에 한 줄 추가)
+
+반영: `build.ps1` → `03-deploy.sh` → `vercel-deploy.ps1` (API 도 바뀌었으므로 jar 까지 꼭 새로 빌드).
+
+### 19-6. 포트폴리오로 쓰기 전에 생각할 것
+
+- **서버가 노트북**: 노트북이 꺼지거나 재부팅되면 API 가 멈추고, 임시 터널 주소도 바뀐다. 지원서에 링크를 낼 기간에는 전원 연결 + 덮개 설정 + 재부팅 후 `vercel-deploy.ps1` 을 기억할 것. 오래 띄우려면 고정 터널(14장)이나 클라우드 서버를 검토.
+- **커밋**: GitHub 링크를 걸므로, 비밀번호가 들어 있던 `application.properties` 값부터 정리하고 커밋하는 게 좋다 (11-8).

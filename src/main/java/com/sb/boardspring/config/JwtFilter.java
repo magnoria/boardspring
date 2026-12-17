@@ -15,6 +15,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 @Component
 @RequiredArgsConstructor
@@ -37,13 +39,19 @@ public class JwtFilter extends OncePerRequestFilter {
             Claims claims = jwtUtil.parseToken(token);
 
             Long userId = Long.parseLong(claims.getSubject());
-            String email = claims.get("email", String.class);
+            String role = claims.get("role", String.class);
+
+            // 토큰의 role 을 Spring Security 권한으로 바꿈: ADMIN → "ROLE_ADMIN"
+            // SecurityConfig 의 hasRole("ADMIN") 이 이 권한을 확인한다
+            List<SimpleGrantedAuthority> authorities = role == null
+                    ? Collections.emptyList()
+                    : List.of(new SimpleGrantedAuthority("ROLE_" + role));
 
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
                             userId,
                             null,
-                            Collections.emptyList()
+                            authorities
                     );
 
             authentication.setDetails(

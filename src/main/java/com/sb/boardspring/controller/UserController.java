@@ -29,6 +29,12 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // 체험 로그인 (포트폴리오 방문자용 — 비밀번호 없이 체험 계정으로)
+    @PostMapping("/demo-login")
+    public ResponseEntity<LoginResponse> demoLogin(){
+        return ResponseEntity.ok(userService.demoLogin());
+    }
+
     //로그인
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request){

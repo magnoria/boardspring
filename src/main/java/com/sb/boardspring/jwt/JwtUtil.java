@@ -27,13 +27,16 @@ public class JwtUtil {
         this.key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String createToken(Long userId, String email){
+    // role 을 토큰에 넣어 두면, 요청마다 DB 를 보지 않고도 관리자인지 알 수 있음
+    // (대신 역할이 바뀌어도 이미 발급된 토큰은 만료(1시간)될 때까지 옛 역할을 가짐)
+    public String createToken(Long userId, String email, String role){
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expiration); // 시간 설정
 
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("email", email)
+                .claim("role", role)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
@@ -51,6 +54,10 @@ public class JwtUtil {
 
     public Long getUserId(String token){
         return Long.parseLong(parseToken(token).getSubject());
+    }
+
+    public String getRole(String token){
+        return parseToken(token).get("role", String.class);
     }
 
     public String getEmail(String token){

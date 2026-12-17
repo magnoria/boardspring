@@ -1,57 +1,46 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/auth";
+import PostEditor from "../components/PostEditor";
 
-
+// 글 작성 (/posts/new)
 function PostCreatePage(){
     const navigate = useNavigate();
 
-    const [form, setForm] = useState({
-        title: '',
-        content: '',
-    })
-
-    const [message, setMessage] = useState('')
-
-    const handleChange = (e) => {
-        setForm({
-            ...form,
-            [e.target.name]: e.target.value,
-        })
+    // 로그인 안 했으면 폼 대신 안내 (서버도 토큰 없으면 403 으로 막음)
+    if (!localStorage.getItem('token')) {
+        return (
+            <div className="board-wrap">
+                <p className="error">글을 쓰려면 로그인이 필요합니다.</p>
+                <Link to="/login" className="write-button">🔑 로그인하러 가기</Link>
+            </div>
+        );
     }
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-
+    const handleSubmit = async (form) => {
         try {
-            await apiFetch('/api/posts', {
+            const saved = await apiFetch('/api/posts', {
                 method: 'POST',
-                body: JSON.stringify(form)
+                body: JSON.stringify(form),
             });
-            alert('생성되었습니다.');
-            navigate('/');
+            navigate(saved?.id ? `/posts/${saved.id}` : '/');
         } catch (error) {
-            setMessage("로그인이 필요합니다");
+            // 토큰이 만료됐거나 잘못됐을 때
+            if (error.status === 401 || error.status === 403) {
+                throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.');
+            }
+            throw error;
         }
     }
 
     return (
-    <div>
-      <h2>글 작성</h2>
-      <form onSubmit={handleSubmit} className="form">
-        <input name="title" placeholder="제목" value={form.title} onChange={handleChange} />
-        <textarea
-          name="content"
-          placeholder="내용"
-          value={form.content}
-          onChange={handleChange}
-          rows="10"
+        <PostEditor
+            kicker="📋 자유게시판"
+            heading="새 글 쓰기"
+            submitLabel="등록"
+            onSubmit={handleSubmit}
+            onCancel={() => navigate(-1)}
         />
-        <button type="submit" className="write-button" >작성</button>
-      </form>
-      {message && <p className="error">{message}</p>}
-    </div>
-  )
+    )
 }
 
 export default PostCreatePage

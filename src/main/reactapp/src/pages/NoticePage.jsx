@@ -1,29 +1,56 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { apiFetch } from '../api/auth'
+import { formatDate, isAdmin } from '../utils/notice'
+
+// 공지사항 목록 (/notice) — 누구나 볼 수 있고, 관리자에게만 "공지 작성" 버튼
 function NoticePage() {
-  return (
-    <div className="board-wrap">
-      <h2>작동방식 공지 및 안내</h2>
+    const [notices, setNotices] = useState([])
+    const [message, setMessage] = useState('')
 
-      <p>이 게시판은 React + Spring Boot + MySQL로 만든 포트폴리오 프로젝트입니다.</p>
+    useEffect(() => {
+        apiFetch('/api/notices').then(setNotices).catch((e) => setMessage(e.message))
+    }, [])
 
-      <h3>작동 방식</h3>
-      <p>
-        프론트엔드는 Vercel, 백엔드는 Render에 배포되어 있습니다. 배포용서버는 휘발성입니다.
-      </p>
-      <p> Render 무료 서버 특성상 첫 요청 시 약 30~60초 정도 지연될 수 있습니다.</p>
+    return (
+        <div className="board-wrap">
+            <div className="board-head">
+                <h2>📌 공지사항</h2>
+                {isAdmin() && (
+                    <Link to="/notices/new" className="write-button">✏️ 공지 작성</Link>
+                )}
+            </div>
 
-      <h3>프로젝트 링크</h3>
-      <p>
-        <a
-          href="https://github.com/magnoria/boardspring"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="notice-link"
-        >
-          🚀GitHub 저장소 바로가기
-        </a>
-      </p>
-    </div>
-  )
+            {message && <p className="error">{message}</p>}
+
+            <table className="board-table post-table">
+                <thead>
+                    <tr>
+                        <th className="col-no">번호</th>
+                        <th>제목</th>
+                        <th className="col-date">수정일</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {notices.length === 0 ? (
+                        <tr>
+                            <td colSpan="3" className="empty">등록된 공지가 없습니다.</td>
+                        </tr>
+                    ) : (
+                        notices.map((n) => (
+                            <tr key={n.id} className="notice-row">
+                                <td className="cell-no">공지</td>
+                                <td className="title-cell">
+                                    <Link to={`/notices/${n.id}`}>📌 {n.title}</Link>
+                                </td>
+                                <td className="cell-writer">{formatDate(n.updatedAt)}</td>
+                            </tr>
+                        ))
+                    )}
+                </tbody>
+            </table>
+        </div>
+    )
 }
 
 export default NoticePage

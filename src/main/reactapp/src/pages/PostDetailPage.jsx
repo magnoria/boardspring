@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams , useNavigate, Link } from "react-router-dom";
 import { apiFetch } from "../api/auth";
+import LinkifiedText from "../components/LinkifiedText";
 
 
 function PostDetailPage(){
@@ -62,7 +63,7 @@ function PostDetailPage(){
     return (
        <div className="post-item">
   <h1 >{post.title}</h1>
-  <p className="post-content">{post.content}</p>
+  <p className="post-content"><LinkifiedText text={post.content} /></p>
 
   <div className="button-group">
     <Link to="/" className="action-button secondary-button">
@@ -78,7 +79,8 @@ function PostDetailPage(){
       </Link>
     )}
 
-    {isOwner && (
+    {/* 관리자는 다른 사람 글도 삭제 가능 (서버도 같은 규칙) */}
+    {(isOwner || localStorage.getItem('role') === 'ADMIN') && (
       <button onClick={handleDelete} className="write-button">
         삭제
       </button>

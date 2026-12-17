@@ -24,8 +24,14 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/posts/**").permitAll()
+                        // 공지 읽기는 누구나 (쓰기는 /api/admin/notices → 아래 ADMIN 규칙)
+                        .requestMatchers(HttpMethod.GET, "/api/notices", "/api/notices/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/users/signup", "/api/users/login").permitAll()
+                        .requestMatchers("/api/users/signup", "/api/users/login", "/api/users/demo-login").permitAll()
+                        // 관리자 API: 토큰의 role 이 ADMIN 인 사람만 (JwtFilter 가 ROLE_ADMIN 권한을 넣어 줌)
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // 스프링 기본 오류 응답 경로 — 막아 두면 모든 오류가 403 으로 보임
+                        .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
                 )
                 .formLogin(form -> form.disable())

@@ -1,73 +1,39 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
+import PostEditor from '../components/PostEditor'
 
-
+// 글 수정 (/posts/:id/edit) — 원래 글을 불러온 뒤 폼을 보여 줌
 function PostEditPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-
-  const [form, setForm] = useState({
-    title: '',
-    content: '',
-  })
-
+  const [post, setPost] = useState(null)
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    const fetchPost = async () => {
-      try {
-        const data = await apiFetch(`/api/posts/${id}`)
-        setForm({
-          title: data.title,
-          content: data.content,
-        })
-      } catch (error) {
-        setMessage(error.message)
-      }
-    }
-
-    fetchPost()
+    apiFetch(`/api/posts/${id}`).then(setPost).catch((error) => setMessage(error.message))
   }, [id])
 
-  const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value,
+  const handleSubmit = async (form) => {
+    await apiFetch(`/api/posts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(form),
     })
+    navigate(`/posts/${id}`)
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-
-    try {
-      await apiFetch(`/api/posts/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(form),
-      })
-
-      alert('수정 완료')
-      navigate(`/posts/${id}`)
-    } catch (error) {
-      setMessage(error.message)
-    }
-  }
+  if (message) return <p className="error">{message}</p>
+  if (!post) return <p>불러오는 중...</p>
 
   return (
-    <div>
-      <h2>글 수정</h2>
-      <form onSubmit={handleSubmit} className="form">
-        <input name="title" value={form.title} onChange={handleChange} />
-        <textarea
-          name="content"
-          value={form.content}
-          onChange={handleChange}
-          rows="10"
-        />
-        <button type="submit" className="write-button">수정</button>
-      </form>
-      {message && <p className="error">{message}</p>}
-    </div>
+    <PostEditor
+      kicker="📋 자유게시판"
+      heading="글 수정"
+      initial={post}
+      submitLabel="수정"
+      onSubmit={handleSubmit}
+      onCancel={() => navigate(`/posts/${id}`)}
+    />
   )
 }
 

@@ -1,0 +1,10 @@
+# 백업을 "한 번 실행하고 끝나는" 서비스 (timer 가 이것을 깨움)
+# 손으로 바로 실행: sudo systemctl start boardspring-db-backup
+# 결과 보기:       sudo journalctl -u boardspring-db-backup -n 20 --no-pager
+[Unit]
+Description=boardspring PostgreSQL backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/boardspring-db-backup.sh

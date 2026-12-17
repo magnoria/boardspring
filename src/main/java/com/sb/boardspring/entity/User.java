@@ -2,6 +2,7 @@ package com.sb.boardspring.entity;
 
 import jakarta.persistence.*;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,10 +21,49 @@ public class User {
 
     private String password;
 
+    // 역할: 새 회원은 일반 회원(USER). 관리자는 DB 에서 직접 지정 (설명서 12장)
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private UserRole role = UserRole.USER;
+
+    // 상태: 새 회원은 승인 대기(PENDING). 관리자가 승인해야 로그인 가능
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private UserStatus status = UserStatus.PENDING;
+
+    // 가입 신청 시각 (관리자 화면에서 오래된 신청부터 보기 위해)
+    private LocalDateTime createdAt;
+
     @OneToMany(mappedBy = "user")
     private List<Post> posts = new ArrayList<>();
 
     protected User() {
+    }
+
+    // DB 에 처음 저장되기 직전에 자동 실행
+    @PrePersist
+    void onCreate() {
+        this.createdAt = LocalDateTime.now();
+    }
+
+    public void approve() {
+        this.status = UserStatus.APPROVED;
+    }
+
+    public void reject() {
+        this.status = UserStatus.REJECTED;
+    }
+
+    public UserRole getRole() {
+        return role;
+    }
+
+    public UserStatus getStatus() {
+        return status;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public User(String name, String email, String password) {

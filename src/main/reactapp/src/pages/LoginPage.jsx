@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/auth";
+import DemoLoginButton from '../components/DemoLoginButton'
 
 
 function LoginPage(){
@@ -28,19 +29,19 @@ function LoginPage(){
                 body: JSON.stringify(form),
             })
 
-            console.log('로그인 응답 데이터:', data)
-
             localStorage.setItem('token', data.token)
             localStorage.setItem('userId', data.id)
             localStorage.setItem('userName', data.name)
             localStorage.setItem('email', data.email)
+            localStorage.setItem('role', data.role)   // ADMIN 이면 상단에 "회원 관리" 메뉴
 
             alert('로그인 성공')
             navigate('/')
             window.location.reload()
         } catch (error) {
-            //setMessage(error.message)
-            setMessage('이메일 또는 비밀번호가 올바르지 않습니다.')
+            // 403 = 비밀번호는 맞지만 승인 대기·거절 → 서버 안내 문구 그대로
+            // 그 밖(400 등) = 이메일·비밀번호 틀림
+            setMessage(error.status === 403 ? error.message : '이메일 또는 비밀번호가 올바르지 않습니다.')
         }
     }
     
@@ -55,6 +56,11 @@ function LoginPage(){
                 </button>
             </form>
             {message && <p className="error">{message}</p>}
+
+            <div className="demo-box">
+                <p>계정이 없어도 괜찮아요. 일반 회원 권한의 체험 계정으로 바로 둘러볼 수 있어요.</p>
+                <DemoLoginButton className="action-button secondary-button" />
+            </div>
         </div>
     )
 }

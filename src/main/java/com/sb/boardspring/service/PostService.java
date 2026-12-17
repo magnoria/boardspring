@@ -106,7 +106,11 @@ public class PostService {
 
         Post post = postRepository.findById(postId).orElseThrow(()-> new IllegalArgumentException("해당 게시글이 존재하지 않습니다."));
 
-        validateOwner(post, userId);
+        // 관리자는 다른 사람 글도 삭제 가능 (체험 계정으로 올라온 장난 글 정리용). 수정은 본인만
+        boolean isAdmin = "ADMIN".equals(jwtUtil.getRole(authorizationHeader.substring(7)));
+        if (!isAdmin) {
+            validateOwner(post, userId);
+        }
 
         postRepository.delete(post);
     }

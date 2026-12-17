@@ -35,3 +35,9 @@ out/
 
 ### VS Code ###
 .vscode/
+
+.vercel
+.env*
+
+### 로컬 비밀번호가 든 설정 — 커밋 금지
+src/main/resources/application-local.properties

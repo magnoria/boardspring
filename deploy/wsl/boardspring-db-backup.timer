@@ -1,0 +1,12 @@
+# 매일 03:00 에 boardspring-db-backup.service 실행 (리눅스판 "예약 작업")
+# 확인: systemctl list-timers boardspring-db-backup.timer
+[Unit]
+Description=Daily boardspring DB backup at 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+# WSL 이 03:00 에 꺼져 있었다면, 다음에 켜질 때 놓친 백업을 바로 실행
+Persistent=true
+
+[Install]
+WantedBy=timers.target
