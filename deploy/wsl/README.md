@@ -888,3 +888,48 @@ SQL 을 먼저 넣는 이유: 새 API 가 켜지자마자 `notices` 테이블을
 
 - **서버가 노트북**: 노트북이 꺼지거나 재부팅되면 API 가 멈추고, 임시 터널 주소도 바뀐다. 지원서에 링크를 낼 기간에는 전원 연결 + 덮개 설정 + 재부팅 후 `vercel-deploy.ps1` 을 기억할 것. 오래 띄우려면 고정 터널(14장)이나 클라우드 서버를 검토.
 - **커밋**: GitHub 링크를 걸므로, 비밀번호가 들어 있던 `application.properties` 값부터 정리하고 커밋하는 게 좋다 (11-8).
+
+---
+
+# 9부. 새어 나간 비밀 교체 (11-8 후속)
+
+## 20. 무엇이 어디에 있었나
+
+값은 보지 않고 **해시로만 비교**해서 확인했다.
+
+| 비밀 | GitHub 기록 | 쓰는 곳 | 조치 |
+| --- | --- | --- | --- |
+| 로컬 MySQL 비밀번호 (root) | 있음 (예전 커밋 3개) + shelved.patch | 내 PC MySQL | **직접 변경** (20-2) |
+| 로컬 JWT 키 | 있음 (예전 커밋 2개) | 로컬 실행 | 새 무작위 키로 교체 (완료) |
+| `application.properties` JWT 키 | 있음 (지금 값) | 프로필 없이 실행 (Dockerfile 서버 포함) | 파일에서 삭제 → 환경 변수 `JWT_SECRET` (완료) |
+| `application.properties` DB 비밀번호 | 비어 있음 (H2 메모리) | — | 할 것 없음 |
+| WSL 서버 DB 비밀번호·JWT 키 | 없음 (`/etc/boardspring`) | WSL 서버 | 안 새었음 |
+
+### 20-1. 바뀐 코드
+
+- `application.properties`: `jwt.secret=${JWT_SECRET:}` — 값은 저장소에 없다.
+- `JwtUtil.init()`:
+  - `JWT_SECRET` 이 **없으면** 켜질 때마다 **무작위 키**를 만든다 (로그에 경고). 안전하지만 재시작하면 로그인이 풀린다.
+  - 32바이트보다 **짧으면** 서버가 시작을 거부한다 (약한 키 방지).
+- 확인: 환경 변수 없이 로컬 실행 → 경고 로그 + 체험 로그인 토큰으로 글쓰기 201. WSL 은 경고 없이 기존 `JWT_SECRET` 사용.
+
+**Dockerfile 로 띄우는 서버가 있다면** 그 서버의 환경 변수에 `JWT_SECRET`(영문 32자 이상 무작위)을 꼭 넣는다. 안 넣으면 재시작할 때마다 모든 사용자가 로그아웃된다.
+무작위 키 만들기: `openssl rand -base64 48`
+
+### 20-2. 로컬 MySQL 비밀번호 바꾸기 (직접)
+
+1. MySQL 접속 (지금 비밀번호 입력):
+   ```powershell
+   & "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p
+   ```
+2. 새 비밀번호로 변경 (따옴표 안을 새 비밀번호로):
+   ```sql
+   ALTER USER 'root'@'localhost' IDENTIFIED BY '새 비밀번호';
+   ```
+3. `src/main/resources/application-local.properties` 의 `spring.datasource.password=` 를 새 비밀번호로 고친다 (이 파일은 .gitignore 라 커밋되지 않음).
+4. 같은 비밀번호를 다른 사이트·서비스에도 쓰고 있었다면 그곳도 바꾼다.
+
+### 20-3. git 기록은?
+
+예전 커밋 안의 값은 그대로 남는다. 기록에서 지우려면 `git filter-repo` 로 **기록을 다시 쓰고 강제 push** 해야 해서 위험하고 번거롭다.
+실무에서도 먼저 하는 일은 **값을 바꿔서 새어 나간 값을 쓸모없게 만드는 것**이다. 위 교체가 끝나면 기록 속 값은 더 이상 아무것도 열지 못한다.
