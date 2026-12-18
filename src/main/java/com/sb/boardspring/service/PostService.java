@@ -6,6 +6,7 @@ import com.sb.boardspring.entity.Post;
 import com.sb.boardspring.entity.User;
 import com.sb.boardspring.jwt.JwtUtil;
 import com.sb.boardspring.repository.CommentRepository;
+import com.sb.boardspring.repository.PostReactionRepository;
 import com.sb.boardspring.repository.PostRepository;
 import com.sb.boardspring.repository.UserRepository;
 import org.springframework.data.domain.Page;
@@ -24,14 +25,19 @@ public class PostService {
     private final JwtUtil jwtUtil;
     private final CommentRepository commentRepository;
     private final ActivityLogService activityLog;
+    private final PostReactionRepository reactionRepository;
+    private final ReactionService reactionService;
 
     public PostService(PostRepository postRepository, UserRepository userRepository, JwtUtil jwtUtil,
-                       CommentRepository commentRepository, ActivityLogService activityLog){
+                       CommentRepository commentRepository, ActivityLogService activityLog,
+                       PostReactionRepository reactionRepository, ReactionService reactionService){
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
         this.commentRepository = commentRepository;
         this.activityLog = activityLog;
+        this.reactionRepository = reactionRepository;
+        this.reactionService = reactionService;
     }
 
     //  토큰 확인
@@ -80,8 +86,10 @@ public class PostService {
     public Page<PostResponse> getAllPosts(Pageable pageable){
         Page<Post> posts = postRepository.findAll(pageable);
 
-        // 목록에는 댓글 수도 함께 (한 쪽 10개라 글마다 세어도 부담 적음)
-        return posts.map(p -> PostResponse.from(p, commentRepository.countByPostId(p.getId())));
+        // 목록에는 댓글 수와 반응 수도 함께. 반응 수는 한 쪽의 글 id 로 한 번에 셈
+        java.util.Map<Long, Long> reactions = reactionService.countsFor(posts.map(Post::getId).getContent());
+        return posts.map(p -> PostResponse.from(p, commentRepository.countByPostId(p.getId()),
+                reactions.getOrDefault(p.getId(), 0L)));
     }
 
     //하나 출력
@@ -110,7 +118,7 @@ public class PostService {
         return PostResponse.from(updatePost);
     }
 
-    // 삭제 (댓글도 같이)
+    // 삭제 (댓글·반응도 같이)
     @Transactional
     public void deletePost(Long postId, String authorizationHeader){
         Long userId = extractUserIdFromHeader(authorizationHeader);
@@ -126,6 +134,7 @@ public class PostService {
         boolean mine = post.getUser().getId().equals(userId);
         String detail = post.getTitle() + (mine ? "" : " (작성자 " + post.getUser().getName() + ")");
         commentRepository.deleteByPostId(postId);
+        reactionRepository.deleteByPostId(postId);
         postRepository.delete(post);
         postRepository.flush();
         // 남의 글을 관리자가 지우면 "관리자 활동"

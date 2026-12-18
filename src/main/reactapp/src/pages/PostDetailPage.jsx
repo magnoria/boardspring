@@ -3,6 +3,7 @@ import { useParams , useNavigate, Link } from "react-router-dom";
 import { apiFetch } from "../api/auth";
 import LinkifiedText from "../components/LinkifiedText";
 import CommentSection from "../components/CommentSection";
+import ReactionBar from "../components/ReactionBar";
 
 
 function PostDetailPage(){
@@ -66,6 +67,8 @@ function PostDetailPage(){
        <div className="post-item">
   <h1 >{post.title}</h1>
   <p className="post-content"><LinkifiedText text={post.content} /></p>
+
+  <ReactionBar postId={post.id} />
 
   <div className="button-group">
     <Link to="/" className="action-button secondary-button">

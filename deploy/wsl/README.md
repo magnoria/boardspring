@@ -68,6 +68,7 @@
 | `sql/2026-12-17_user_approval.sql` | users 표에 role·status·created_at 칸 추가 (→ 12장) | 한 번 (적용 완료) |
 | `sql/make-admin.sql` | 이메일로 관리자 지정 (→ 12장) | 관리자를 만들 때 |
 | `sql/2026-12-18_comments_activity_logs.sql` | 댓글·활동 기록 표 (→ 23·24장) | 한 번 (적용 완료) |
+| `sql/2026-12-18_post_reactions.sql` | 게시글 반응 표 (→ 25장) | 한 번 (적용 완료) |
 
 프로젝트 쪽에 추가된 것:
 - `src/main/resources/application-prod.properties` — 서버용 설정. 값은 `${DB_PASSWORD}`처럼 **환경변수 이름만** 적혀 있다.
@@ -1191,3 +1192,97 @@ wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON
 - 서버(새로): `entity/Comment`, `entity/ActivityLog`, `repository/CommentRepository`, `repository/ActivityLogRepository`, `dto/CommentRequest`, `dto/CommentResponse`, `dto/ActivityLogResponse`, `service/CommentService`, `service/ActivityLogService`, `controller/CommentController`, `controller/AdminActivityController`
 - 서버(기록 추가): `PostService`(댓글 같이 삭제, 목록 댓글 수), `UserService`, `AdminService`, `NoticeService`·`NoticeController`, `AdminFileController`, `AdminFileService.nameOf`, `dto/PostResponse`(commentCount)
 - 화면: `components/CommentSection.jsx`(새로), `pages/AdminActivityPage.jsx`(새로), `PostDetailPage.jsx`, `PostListPage.jsx`, `App.jsx`, `Layout.jsx`, `styles.css` "댓글"·"활동 기록" 구역
+
+---
+
+# 13부. 반응 버튼과 인기글
+
+## 25. 반응 버튼 (👍 ❤️ 😂 😮 😢)
+
+글 보기 화면 본문 아래에 반응 버튼 다섯 개가 있다.
+
+| 누가 | 보기 | 누르기 |
+| --- | --- | --- |
+| 로그인 안 함 | O (개수만) | X (403, 화면에는 "로그인하면 반응을 남길 수 있습니다") |
+| 회원·체험 계정·관리자 | O (내 반응은 초록 테두리) | O |
+
+- **한 사람은 글 하나에 반응 하나.** 다른 반응을 누르면 바뀌고, 내 반응을 다시 누르면 취소된다.
+- 게시글 목록 제목 옆에 `❤️3` 처럼 반응 수가 보인다. 한 쪽 10개 글의 반응 수는 **쿼리 한 번**(`group by post_id`)으로 센다.
+- 글을 지우면 반응도 같이 지워진다 (DB `ON DELETE CASCADE` + 코드에서도 먼저 삭제, 댓글과 같은 방식).
+- 반응은 활동 기록에 남기지 않는다. 누를 때마다 쌓이면 기록이 잡음으로 가득 차기 때문.
+
+| 요청 | 설명 |
+| --- | --- |
+| `GET /api/posts/{postId}/reactions` | 종류별 개수 + 내 반응(`mine`, 토큰이 있을 때만) |
+| `PUT /api/posts/{postId}/reactions` | 남기기·바꾸기 `{ "type": "LIKE" }` (LIKE·LOVE·LAUGH·WOW·SAD) |
+| `DELETE /api/posts/{postId}/reactions` | 취소 (없어도 오류 없음) |
+| `GET /api/posts/popular?days=7&limit=5` | 인기글 (누구나). days 1~30, limit 1~10 로 잘라 씀 |
+
+### 25-1. "하나만" 을 지키는 방법 (설명할 거리)
+
+| 겹 | 무엇 | 막는 것 |
+| --- | --- | --- |
+| 1 | 코드: 먼저 내 반응을 찾아보고, 있으면 종류만 바꿈 | 평소의 두 번째 줄 |
+| 2 | DB: `UNIQUE (post_id, user_id)` | 코드가 놓친 경우 전부 (아래 동시 클릭) |
+| 3 | DB: `CHECK (type IN (...))` | 화면·API 를 거치지 않고 DB 에 직접 넣는 잘못된 값 |
+
+**동시 클릭 문제:** 같은 사람이 버튼을 아주 빠르게 두 번 누르면 두 요청이 거의 동시에 "아직 반응 없음" 을 보고 둘 다 새 줄을 넣으려 한다. 코드만으로는 막을 수 없고, 늦은 쪽은 DB 의 UNIQUE 에 막혀 오류가 난다. 그래서 `ReactionService.react` 는 그 오류(`DataIntegrityViolationException`)를 받으면 **한 번 더** 시도한다. 그때는 줄이 이미 있으므로 "바꾸기" 가 되어 정상으로 끝난다.
+시험에서 같은 사람이 동시에 20번 눌러도 20번 모두 200 이었고 DB 에는 그 사람 줄이 1개만 남았다.
+
+## 26. 인기글
+
+게시판 맨 위 "🔥 인기글" 상자: **최근 7일 동안 반응을 많이 받은 글 5개**. 반응이 하나도 없으면 상자를 숨긴다.
+
+- 순서: 7일 안의 반응 수가 많은 순, 같으면 최근에 반응을 받은 글 먼저 (`order by count desc, max(id) desc`).
+- 7일 계산은 반응을 누른 시각(`created_at`) 기준. 반응을 다른 종류로 바꾸면 시각도 새로 바뀐다.
+- `posts` 표에는 작성 시각 칸이 없어서 "최근 글" 이 아니라 "최근 반응" 으로 정했다.
+- 시각으로 거르고 글별로 세므로 인덱스 `(created_at, post_id)` 를 걸었다.
+
+### 26-1. 서버에 반영한 순서
+
+```powershell
+wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON_ERROR_STOP=1 < /mnt/c/Users/dlfkd/IdeaProjects/boardspring/deploy/wsl/sql/2026-12-18_post_reactions.sql"
+.\deploy\wsl\deploy-all.ps1
+```
+
+### 26-2. 확인한 것 (임시 계정 `@example.test`, 끝나고 모두 삭제)
+
+| # | 내용 | 결과 |
+| --- | --- | --- |
+| 1~2 | 로그인 없이 보기 / 누르기 | 200 (모두 0) / 403 |
+| 3~5 | 👍 누른 뒤 ❤️ 누르기 → 합계 그대로 1, DB 줄 1개 | 통과 |
+| 6~7 | 다른 회원 반응 추가, 토큰 있으면 `mine` 표시·없으면 null | 통과 |
+| 8~10 | 없는 종류 / 종류 없음 / 없는 글 | 400 |
+| 11~13 | 취소, 두 번 취소, 로그인 없이 취소 | 200 / 200 / 403 |
+| 14~15 | 같은 사람이 동시에 20번 누르기 | 모두 200, DB 줄 1개 |
+| 16~17 | DB 에 직접 두 번째 줄 / 없는 종류 넣기 | UNIQUE·CHECK 가 막음 |
+| 18~21 | 인기글 순서, limit, 이상한 값, 8일 지난 반응은 빠짐 | 통과 |
+| 22 | 목록의 반응 수 | 통과 |
+| 23~25 | 반응 달린 글 삭제(관리자·본인) → 반응 0개 | 통과 |
+
+화면: 내 반응 강조·바꾸기·취소, 로그인 안 했을 때 안내, 휴대폰 375px 가로 스크롤 없음(버튼은 이모지와 숫자만), 긴 제목은 인기글에서 "…" 로 자름. Vercel 주소에서도 인기글 200, 비로그인 반응 403 확인.
+
+### 26-3. 고친 파일
+
+- SQL: `sql/2026-12-18_post_reactions.sql`
+- 서버(새로): `entity/ReactionType`, `entity/PostReaction`, `repository/PostReactionRepository`, `dto/ReactionRequest`, `dto/ReactionSummary`, `dto/PopularPostResponse`, `service/ReactionService`, `controller/ReactionController`
+- 서버(고침): `PostService`(목록 반응 수, 글 삭제 때 반응도 삭제), `dto/PostResponse`(reactionCount)
+- 화면: `components/ReactionBar.jsx`(새로), `components/PopularPosts.jsx`(새로), `PostDetailPage.jsx`, `PostListPage.jsx`, `styles.css` "반응 버튼·인기글" 구역
+
+## 27. 브라우저 탭 이름과 아이콘
+
+- 탭 이름: `reactapp`(Vite 기본값) → **`magnoria`** (`src/main/reactapp/index.html` 의 `<title>`, `lang="ko"` 도 같이)
+- 탭 아이콘: Vite·React 번개 그림(`public/favicon.svg`, 지움) → 배너의 손 흔드는 여우(`public/mascot/wave.webp`) 머리 부분을 잘라 만든 **`public/favicon.png`** (64×64, 2KB). 휴대폰 홈 화면 아이콘(`apple-touch-icon`)도 같은 그림.
+- 새 아이콘이 바로 안 보이면 브라우저가 예전 아이콘을 기억하고 있는 것이다. 새 탭으로 열거나 `Ctrl + F5`.
+
+### 27-1. 이때 생긴 일: Vercel 로그인이 풀림
+
+`vercel-deploy.ps1` 이 `No existing credentials found` 로 멈췄다. 이 PC 의 Vercel 로그인 파일(`%APPDATA%\com.vercel.cli\Data\auth.json`)이 없어져 있었다 (15분 전 배포는 됐음).
+
+- 이번에는 Claude 가 Vercel 연결 도구로 대신 배포했다. 바뀌지 않은 파일(js·css·여우 그림)은 Vercel 에 이미 있으므로 지문(SHA1)으로 가리키고, 새 `favicon.png` 만 올렸다. 올릴 때 지문이 맞는지 Vercel 이 확인한다.
+- 확인: Vercel 주소의 `<title>` 이 magnoria, `favicon.png` 지문이 PC 파일과 같음, `/api/posts` 200.
+- **다시 스크립트로 배포하려면 한 번 로그인이 필요하다:**
+
+```powershell
+npx vercel@latest login
+```

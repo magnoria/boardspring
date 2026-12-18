@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
+import PopularPosts from '../components/PopularPosts'
 
 
 
@@ -60,6 +61,8 @@ function PostListPage() {
 
       {message && <p className="error">{message}</p>}
 
+      <PopularPosts />
+
       <table className="board-table post-table">
         <thead>
           <tr>
@@ -95,6 +98,7 @@ function PostListPage() {
                 <td className="title-cell">
                   <Link to={`/posts/${post.id}`}>{post.title}</Link>
                   {post.commentCount > 0 && <span className="comment-badge">[{post.commentCount}]</span>}
+                  {post.reactionCount > 0 && <span className="reaction-badge" title="반응">❤️{post.reactionCount}</span>}
                 </td>
                 <td className='title-cell cell-writer'>{post.userName}</td>
               </tr>
