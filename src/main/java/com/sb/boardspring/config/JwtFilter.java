@@ -37,6 +37,9 @@ public class JwtFilter extends OncePerRequestFilter {
 
         try {
             Claims claims = jwtUtil.parseToken(token);
+            if (claims.get("type", String.class) != null) {
+                throw new IllegalArgumentException("Refresh token cannot authenticate API requests");
+            }
 
             Long userId = Long.parseLong(claims.getSubject());
             String role = claims.get("role", String.class);
@@ -61,6 +64,8 @@ public class JwtFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
         } catch (Exception e){
             SecurityContextHolder.clearContext();
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid or expired access token");
+            return;
         }
 
         filterChain.doFilter(request, response);

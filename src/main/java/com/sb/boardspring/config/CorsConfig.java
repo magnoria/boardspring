@@ -18,6 +18,7 @@ public class CorsConfig implements WebMvcConfigurer {
                         "https://boardspring-r7xtlo0md-magnoria-7708s-projects.vercel.app"
                 )
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
+                .allowCredentials(true)
                 .allowedHeaders("*");
     }
 }

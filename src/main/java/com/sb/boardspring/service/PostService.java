@@ -27,10 +27,12 @@ public class PostService {
     private final ActivityLogService activityLog;
     private final PostReactionRepository reactionRepository;
     private final ReactionService reactionService;
+    private final com.sb.boardspring.repository.PostBookmarkRepository bookmarkRepository;
 
     public PostService(PostRepository postRepository, UserRepository userRepository, JwtUtil jwtUtil,
                        CommentRepository commentRepository, ActivityLogService activityLog,
-                       PostReactionRepository reactionRepository, ReactionService reactionService){
+                       PostReactionRepository reactionRepository, ReactionService reactionService,
+                       com.sb.boardspring.repository.PostBookmarkRepository bookmarkRepository){
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
@@ -38,6 +40,7 @@ public class PostService {
         this.activityLog = activityLog;
         this.reactionRepository = reactionRepository;
         this.reactionService = reactionService;
+        this.bookmarkRepository = bookmarkRepository;
     }
 
     //  토큰 확인
@@ -135,6 +138,7 @@ public class PostService {
         String detail = post.getTitle() + (mine ? "" : " (작성자 " + post.getUser().getName() + ")");
         commentRepository.deleteByPostId(postId);
         reactionRepository.deleteByPostId(postId);
+        bookmarkRepository.deleteByPostId(postId);
         postRepository.delete(post);
         postRepository.flush();
         // 남의 글을 관리자가 지우면 "관리자 활동"

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PostReactionRepository extends JpaRepository<PostReaction, Long> {
+    List<PostReaction> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     Optional<PostReaction> findByPostIdAndUserId(Long postId, Long userId);
 

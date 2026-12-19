@@ -25,6 +25,9 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private long expiration;
 
+    @Value("${jwt.refresh-expiration:2592000000}")
+    private long refreshExpiration;
+
     private SecretKey key;
 
     @PostConstruct
@@ -67,6 +70,20 @@ public class JwtUtil {
                 .getPayload();
 
     }
+
+    public String createRefreshToken(Long userId, String email, String role, String tokenId) {
+        Date now = new Date();
+        return Jwts.builder().subject(String.valueOf(userId)).claim("email", email)
+                .claim("role", role).claim("type", "refresh").id(tokenId)
+                .issuedAt(now).expiration(new Date(now.getTime() + refreshExpiration))
+                .signWith(key).compact();
+    }
+
+    public java.time.Instant getRefreshExpiration() {
+        return java.time.Instant.now().plusMillis(refreshExpiration);
+    }
+
+    public long getExpirationMillis() { return expiration; }
 
     public Long getUserId(String token){
         return Long.parseLong(parseToken(token).getSubject());

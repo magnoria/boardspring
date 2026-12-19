@@ -21,6 +21,12 @@ public class User {
 
     private String password;
 
+    @Column(name = "refresh_token_hash", length = 64)
+    private String refreshTokenHash;
+
+    @Column(name = "refresh_token_expires_at")
+    private java.time.Instant refreshTokenExpiresAt;
+
     // 역할: 새 회원은 일반 회원(USER). 관리자는 DB 에서 직접 지정 (설명서 12장)
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
@@ -86,6 +92,13 @@ public class User {
 
     public String getPassword() {
         return password;
+    }
+
+    public String getRefreshTokenHash() { return refreshTokenHash; }
+    public java.time.Instant getRefreshTokenExpiresAt() { return refreshTokenExpiresAt; }
+    public void setRefreshToken(String hash, java.time.Instant expiresAt) {
+        this.refreshTokenHash = hash;
+        this.refreshTokenExpiresAt = expiresAt;
     }
 
     public List<Post> getPosts() {

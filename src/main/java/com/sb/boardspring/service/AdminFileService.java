@@ -5,6 +5,7 @@ import com.sb.boardspring.entity.AdminFile;
 import com.sb.boardspring.entity.User;
 import com.sb.boardspring.repository.AdminFileRepository;
 import com.sb.boardspring.repository.UserRepository;
+import com.sb.boardspring.repository.StudyNoteRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,10 +29,17 @@ import java.util.UUID;
 @Service
 public class AdminFileService {
 
+    @Transactional(readOnly = true)
+    public AdminFile findEntity(Long id) {
+        return fileRepository.findById(id).orElseThrow(() ->
+                new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+    }
+
     private static final Logger log = LoggerFactory.getLogger(AdminFileService.class);
 
     private final AdminFileRepository fileRepository;
     private final UserRepository userRepository;
+    private final StudyNoteRepository studyNotes;
 
     // 파일을 저장할 서버 폴더 — WSL 서버: /var/lib/boardspring/files, 로컬: ./uploads
     @Value("${files.dir}")
@@ -39,9 +47,11 @@ public class AdminFileService {
 
     private Path root;
 
-    public AdminFileService(AdminFileRepository fileRepository, UserRepository userRepository) {
+    public AdminFileService(AdminFileRepository fileRepository, UserRepository userRepository,
+                            StudyNoteRepository studyNotes) {
         this.fileRepository = fileRepository;
         this.userRepository = userRepository;
+        this.studyNotes = studyNotes;
     }
 
     @PostConstruct
@@ -109,6 +119,8 @@ public class AdminFileService {
     @Transactional
     public void delete(Long id) {
         AdminFile f = find(id);
+        studyNotes.findDistinctByFiles_Id(id).forEach(note -> note.removeFile(id));
+        studyNotes.flush();
         fileRepository.delete(f);
         fileRepository.flush();          // DB 삭제가 확실히 된 다음에
         deleteQuietly(root.resolve(f.getStoredName()));   // 디스크 파일 삭제

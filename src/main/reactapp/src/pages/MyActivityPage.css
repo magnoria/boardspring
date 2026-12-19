@@ -1,0 +1,23 @@
+.my-activity-page { display: grid; gap: 1.5rem; }
+.my-activity-hero { padding: clamp(1.5rem, 4vw, 2.5rem); border: 1px solid rgba(124, 92, 255, .28); border-radius: var(--radius-lg); background: radial-gradient(circle at 90% 0, rgba(124, 92, 255, .2), transparent 45%), var(--surface); }
+.my-activity-eyebrow { margin: 0 0 .4rem; color: var(--accent); font-size: .8rem; font-weight: 800; letter-spacing: .15em; }
+.my-activity-hero h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); }
+.my-activity-hero > p:last-of-type { margin: .5rem 0 0; color: var(--text-muted); }
+.my-activity-stats { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.my-activity-stats span { display: inline-flex; align-items: baseline; gap: .5rem; padding: .65rem 1rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-strong); color: var(--text-soft); }
+.my-activity-stats strong { color: var(--success-text); font-size: 1.25rem; }
+.my-activity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.my-activity-section { min-width: 0; padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.my-activity-section-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1rem; }
+.my-activity-section h2 { margin: 0; font-size: 1.1rem; }
+.my-activity-count { flex: none; padding: .25rem .65rem; border-radius: 999px; background: var(--accent-soft); color: var(--success-text); font-size: .8rem; font-weight: 700; }
+.my-activity-list { display: grid; gap: .65rem; padding: 0; margin: 0; list-style: none; }
+.my-activity-list li { min-width: 0; padding: .85rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255,255,255,.025); }
+.my-activity-list a { display: flex; justify-content: space-between; gap: .5rem; color: var(--text-main); font-weight: 700; overflow-wrap: anywhere; }
+.my-activity-list a:hover { color: var(--success-text); }
+.my-activity-list a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.my-activity-list p { margin: .5rem 0 0; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.my-activity-list small { display: block; margin-top: .5rem; color: var(--text-muted); }
+.my-activity-empty { padding: 1rem; margin: 0; border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--text-muted); text-align: center; }
+.my-activity-loading { color: var(--text-muted); }
+@media (max-width: 1000px) { .my-activity-grid { grid-template-columns: 1fr; } }

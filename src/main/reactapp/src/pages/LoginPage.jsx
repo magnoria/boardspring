@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch } from "../api/auth";
+import { apiFetch, scheduleTokenRefresh } from "../api/auth";
 import DemoLoginButton from '../components/DemoLoginButton'
 
 
@@ -30,12 +30,13 @@ function LoginPage(){
             })
 
             localStorage.setItem('token', data.token)
+            scheduleTokenRefresh(data.token)
             localStorage.setItem('userId', data.id)
             localStorage.setItem('userName', data.name)
             localStorage.setItem('email', data.email)
             localStorage.setItem('role', data.role)   // ADMIN 이면 상단에 "회원 관리" 메뉴
 
-            alert('로그인 성공')
+            sessionStorage.setItem('loginSuccessBanner', 'true')
             navigate('/')
             window.location.reload()
         } catch (error) {

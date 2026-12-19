@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 import DemoLoginButton from '../components/DemoLoginButton'
 
 // 프로젝트 소개 (/about) — 포트폴리오용
@@ -86,6 +87,16 @@ const TROUBLES = [
 
 function AboutPage() {
     const loggedIn = !!localStorage.getItem('token')
+    const [projectUpdates, setProjectUpdates] = useState([])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        fetch('/api/project-updates', { signal: controller.signal })
+            .then(response => response.ok ? response.json() : [])
+            .then(setProjectUpdates)
+            .catch(() => {})
+        return () => controller.abort()
+    }, [])
 
     return (
         <div className="about">
@@ -151,6 +162,23 @@ function AboutPage() {
                             <p>{f.desc}</p>
                         </article>
                     ))}
+                </div>
+            </section>
+
+            <section className="about-section">
+                <h2>최근 개발 기록</h2>
+                <p className="about-section-lead">관리자 학습 노트에서 공개 요약으로 선택한 작업을 모았습니다.</p>
+                <div className="about-updates">
+                    {projectUpdates.length ? projectUpdates.map((update, index) => (
+                        <article className="about-update-card" key={`${update.title}-${update.updatedAt}-${index}`}>
+                            <div className="about-update-meta">
+                                <span>{update.topic}</span>
+                                <time dateTime={update.updatedAt}>{new Date(update.updatedAt).toLocaleDateString('ko-KR')}</time>
+                            </div>
+                            <h3>{update.title}</h3>
+                            <p>{update.summary}</p>
+                        </article>
+                    )) : <p className="about-updates-empty">공개한 개발 기록이 아직 없습니다.</p>}
                 </div>
             </section>
 

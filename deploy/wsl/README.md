@@ -1,4 +1,4 @@
-# WSL 우분투에 회사 서버처럼 boardspring 올리기
+﻿# WSL 우분투에 회사 서버처럼 boardspring 올리기
 
 > 목표: 회사 CARYO 서버(nginx + API 서비스 + PostgreSQL + 자동 백업)와 **같은 구조**를 내 PC 안의 WSL 우분투에 만든다.
 > 회사는 API가 Node.js, 여기서는 **Spring Boot(Java)**, 화면은 **React**.
@@ -1286,3 +1286,159 @@ wsl.exe -d Ubuntu -u root -- bash -c "sudo -u postgres psql -d boardspring -v ON
 ```powershell
 npx vercel@latest login
 ```
+
+---
+
+# 14부. 서버 상태 페이지
+
+## 28. 관리자 화면에서 WSL 서버를 한눈에
+
+관리자 메뉴 **🩺 서버 상태** (`/admin/status`). 30초마다 저절로 새로 고치고, `🔄 지금 확인` 으로 바로 다시 볼 수 있다. 맨 위 띠가 전체 판정(🟢 정상 / 🟡 주의 / 🔴 문제)이다.
+
+| 칸 | 보여 주는 것 | 🟡 주의 / 🔴 문제 기준 |
+| --- | --- | --- |
+| 🚀 API | 응답 시간(브라우저→서버→브라우저), 켜진 시각·켜진 지, 메모리, Java·설정(prod) | 응답이 없으면 🔴 (마지막 값은 흐리게 남김) |
+| 🐘 DB | `SELECT 1` 걸린 시간, PostgreSQL 버전, DB 크기 | 1초 넘으면 🟡, 연결 실패 🔴 |
+| 💽 디스크 | 파일함 폴더(`/var/lib/boardspring/files`)가 있는 디스크의 남은 양·사용률 | 남은 양 10% 미만 🟡, 3% 미만 🔴 |
+| 💾 DB 백업 | 마지막 백업 시각·결과, 다음 백업 시각 | 26시간 넘게 안 함·timer 꺼짐 🟡, 실패 🔴 |
+| ⚙️ 서비스 | Spring API, PostgreSQL(`postgresql@18-main`), nginx, Cloudflare 터널 | `active` 가 아니면 🔴 |
+
+| 요청 | 설명 |
+| --- | --- |
+| `GET /api/admin/status` | 위 값 전부 (관리자만, 다른 사람은 403). 캐시하지 않음(`no-store`), 활동 기록에도 남기지 않음 |
+
+### 28-1. 어떻게 읽나 (설명할 거리)
+
+- **서비스·백업은 `systemctl show` 로 읽는다.** 읽기 전용 명령이라 root 가 아닌 `magnoria`(API 실행 계정)로도 된다. 유닛 이름은 설정(`status.units`)에 적힌 고정 값만 넘기고, 사용자 입력은 명령에 들어가지 않는다.
+- **백업 폴더는 직접 보지 않는다.** `/var/backups/boardspring-postgres` 는 `postgres` 만 열 수 있다(700). API 에 권한을 더 주는 대신, systemd 에게 "백업 서비스가 언제 끝났고 성공했는지(`ExecMainExitTimestamp`, `Result`)", "timer 가 다음에 언제 깨우는지(`NextElapseUSecRealtime`)" 를 묻는다. 서버 설정은 하나도 바꾸지 않았다.
+- `postgresql.service` 는 껍데기라 늘 `exited` 로 보인다. 실제 DB 는 `postgresql@18-main.service` 라서 그것을 본다.
+- 디스크 사용률은 `df` 의 Use% 와 같은 계산: `사용 / (사용 + 남은 양)`. 리눅스는 root 몫으로 약 5% 를 남겨 두므로 "전체 − 남은 양" 으로 계산하면 5% 넘게 부풀려진다 (처음 만들 때 5.6% 로 나왔다가 고침 → 0.6%).
+- 윈도우에서 로컬로 돌리면 `systemctl` 이 없어서 서비스·백업 칸은 ⚪ 확인 불가로 나온다 (전체 판정에서는 뺌).
+
+### 28-2. 확인한 것 (임시 관리자·회원 `@example.test`, 끝나고 삭제)
+
+| # | 내용 | 결과 |
+| --- | --- | --- |
+| 1\~2 | 로그인 없이 / 일반 회원 | 403 / 403 |
+| 3 | 관리자, `Cache-Control: no-store` | 200 |
+| 4\~7 | 전체 OK, API(prod·메모리), DB(PostgreSQL 18.7·크기), 디스크 | 통과 |
+| 8 | 백업 시각이 `systemctl` 값과 같음 (12-18 03:00:46 성공, 다음 12-19 03:00) | 통과 |
+| 9\~10 | 서비스 4개 active, API 시작 시각 = 방금 배포 시각 | 통과 |
+| 11 | 상태 보기는 활동 기록에 안 남음 | 통과 |
+
+화면: 정상 화면, API 가 응답하지 않을 때(🔴·흐리게·안내 문장) → 다시 살아나면 🟢, 휴대폰 375px 가로 스크롤 없음.
+
+### 28-3. 고친 파일
+
+- 서버(새로): `dto/ServerStatusResponse`, `service/ServerStatusService`, `controller/AdminStatusController`
+- 화면: `pages/AdminStatusPage.jsx`(새로), `App.jsx`(경로), `components/Layout.jsx`(관리자 메뉴), `styles.css` "관리자: 서버 상태" 구역
+- SQL·서버 설정 변경 없음 (`deploy-all.ps1 -SkipVercel` 만)
+
+### 29. Refresh 토큰 갱신 실패 조사 및 해결 (2026-12-19)
+
+- 최초 브라우저 검사에서 refresh 쿠키는 생성됐지만 만료 access token 갱신이 실패했다.
+- 원인 1: `RefreshTokenService.issue()` 는 `UUID.secret` 형식으로 발급하면서 `rotate()` 는 서명 JWT로 파싱했다. 발급값을 서명된 refresh JWT 전체로 저장·검증하도록 수정했다.
+- 원인 2: `JwtFilter` 가 만료·잘못된 access JWT를 지우고 계속 진행해 관리자 API에 403을 반환했다. 클라이언트 갱신 로직은 401에서 실행되므로 필터가 해당 토큰 오류에 401을 반환하도록 수정했다. refresh JWT를 access 인증에 쓰지 않도록 거부한다.
+- WSL 실행 이슈: `C:\Users\dlfkd\.codex\config.toml` 은 `danger-full-access` 였지만, 이 대화의 명령 실행은 관리형 `workspace-write` 샌드박스라 기본 실행에서 `Wsl/E_ACCESSDENIED` 가 발생했다. `exec_command` 를 `require_escalated` 로 실행하자 WSL 및 PostgreSQL 접근이 성공했다. 설정 파일 수정만으로 실행 중인 세션의 관리형 권한 프로필은 바뀌지 않는다. SSH `127.0.0.1:22` 는 sshd가 없어 연결 거부였으며 WSL 경로의 대체 수단이 아니었다.
+- 검증: 전체 `gradlew test` 및 `bootJar` 성공. PostgreSQL `SELECT 1` 성공. WSL용 React bundle을 `--mode wsl` 로 재빌드해 `/undefined/api/...` 경로 문제도 해결했다.
+- 배포: `deploy/wsl/03-deploy.sh` 성공. API `active`, `/api/posts` 200, 사이트 200. 최종 백업은 `/home/magnoria/deploy-20261219_095727` 이다.
+- 운영 Playwright 확인: `https://boardspring-wsl.vercel.app` 에서 임시 관리자 로그인 200, Secure/HttpOnly refresh 쿠키 확인, 만료 access token 요청 401, `/api/users/refresh` 200, 관리자 노트 API 재시도 200. 갱신된 토큰이 저장되고 관리자 노트 화면에 머무는 것까지 통과했다.
+
+### 30. 로그인 유지 중 관리자 요청 자동 갱신 보강 (2026-12-19)
+
+- 원인 추가 조사: 여러 관리자 API가 만료 시 동시에 401을 받으면 각 요청이 refresh 쿠키를 따로 회전시킬 수 있었다. 학습 노트 첨부 업로드·다운로드는 공통 `apiFetch`를 거치지 않아 토큰 갱신을 우회했다.
+- access JWT 만료 5분 전에 refresh를 예약하고, 탭이 다시 활성화될 때 만료 임박 여부를 확인해 갱신한다. 앱 시작 때 저장된 토큰으로 예약을 복원한다.
+- 같은 탭에서는 진행 중인 refresh Promise 하나를 공유한다. Web Locks API가 있는 브라우저에서는 탭 간에도 갱신을 직렬화하고, 먼저 갱신된 토큰을 재사용한다. 요청이 401이면 새 토큰으로 한 번 재시도한다.
+- `apiFetchResponse`를 추가해 FormData 첨부 업로드와 파일 다운로드도 refresh 및 재시도 흐름을 이용하도록 했다. 403은 관리자 권한 없음으로, 401은 세션 갱신 실패로 구분한다. 레이아웃에 세션 만료 안내 이벤트도 연결했다.
+- 검증: Node 테스트 9개 통과(만료 토큰 재시도, 동시 요청 한 번만 refresh, 5분 전 예약, multipart 헤더, 기존 상태 화면 테스트), 변경 파일 ESLint 통과, `npm run build -- --mode wsl` 성공. 전체 ESLint는 기존 미수정 파일 3곳의 오류와 1건 경고가 남아 통과하지 않았다.
+- WSL 사이트 배포 및 브라우저 확인 완료. 60초 뒤 만료될 토큰을 넣고 탭 활성화 이벤트를 발생시켜 자동 refresh 200과 관리자 노트 API 200을 확인했다. 최종 WSL 백업은 `/home/magnoria/deploy-20261219_101338`.
+- Vercel CLI 기기 로그인을 완료하고 `whoami` 및 project inspect에서 `boardspring-wsl`과 소유 팀을 확인한 뒤 `deploy/wsl/vercel-deploy.ps1`을 실행했다. Production READY, `https://boardspring-wsl.vercel.app` alias 및 안전 스크립트 자체 점검을 통과했다. 배포 상세: https://vercel.com/magnoria-7708s-projects/boardspring-wsl/7dTZbNNeCs2bMDr13cD9MYzNiVdt
+
+
+- Vercel 운영 Playwright 재검증: 만료 임박 토큰을 넣고 화면 활성화 시 refresh API 200, 관리자 학습 노트 API 200, Secure/HttpOnly 쿠키를 확인했다.
+
+### 31. 학습 노트 화면 가독성 개선 (2026-12-19)
+
+- 학습 노트 목록과 본문 영역의 위계를 높이기 위해 화면 상단에 설명 문구·새 노트 버튼을 배치하고, 왼쪽에 노트 개수·검색·주제 필터·선택 상태가 구분되는 목록 패널을 만들었다.
+- 본문은 주제·최근 수정 시각·태그·제목·내용 순서로 정리하고 코드 블록과 첨부 파일을 별도 패널로 구분했다. 편집 화면은 입력 안내와 미리 보기를 분리했다. 노트가 선택되지 않은 상태에는 시작 안내와 새 노트 버튼을 표시한다.
+- 좁은 화면에서는 노트 목록을 위에 두고 본문을 아래에 배치한다. 390px 이하에서는 목록을 한 열로 바꾸고 키보드 포커스 표시와 reduced-motion 설정도 반영했다.
+- 고친 파일: `src/main/reactapp/src/pages/StudyNotesPage.jsx`, `StudyNotesPage.css`.
+- 확인: 변경 JSX ESLint 오류 없음, Node 테스트 9개 통과, `npm run build -- --mode wsl` 성공. WSL 배포 스크립트 성공, API 및 화면 HTTP 200. Vercel `boardspring-wsl` production 배포 READY, 페이지·새 CSS·새 JS HTTP 200. 배포된 JS는 `index-TaUW_IeN.js`, CSS는 `index-bYE4HIAz.css`.
+- 브라우저 시각 캡처는 이 세션의 Chrome이 로컬 및 Vercel 주소에 연결하지 못해 남기지 못했다. 따라서 화면 구조와 스타일은 배포 파일로 확인했으며 실제 캡처 비교는 하지 않았다.
+- WSL 백업: `/home/magnoria/deploy-20261219_111240`. Vercel 배포: https://vercel.com/magnoria-7708s-projects/boardspring-wsl/36UWwHdDTfA9VPx9TkVgFoT5JT8t
+
+### 32. 학습 노트 개발 기록을 프로젝트 소개에 자동 표시 (2026-12-19)
+
+- 함께 만든 기능을 관리자 **학습 노트**(`/admin/study-notes`)에 주제 `개발 기록`으로 남긴다. 구현 내용, 검증, 배포 결과를 기록하고, 이후 수정 사항은 해당 기록에 추가한다. 이 작업 흐름은 `AGENTS.md`에도 적었다.
+- 프로젝트 소개에 공개할 기록에는 태그 `프로젝트소개`와 `## 프로젝트 소개 요약` 문단을 함께 넣는다. 노트를 저장하거나 수정하면 공개 API `GET /api/project-updates`가 최신 내용을 조회하므로 별도 재배포 없이 프로젝트 소개의 **최근 개발 기록**에 반영된다. 최근 기록 최대 6개를 보여 준다.
+- 공개 응답은 제목, 주제, 수정 시각, 요약 문단의 앞 240자만 포함한다. 원문 전체와 첨부 파일은 공개하지 않는다. 태그나 요약 문단이 없으면 공개 목록에 넣지 않는다. 요약에는 비밀값, 내부 계정, 개인정보를 적지 않는다.
+- 구현 파일: `ProjectUpdateController.java`, `StudyNoteRepository.java`, `SecurityConfig.java`, `AboutPage.jsx`, `StudyNotesPage.jsx` 및 해당 CSS. DB 스키마 변경은 없다.
+- 확인: Gradle `test bootJar` 성공, 변경 JSX ESLint 통과, WSL용 Vite 빌드 성공. 관리자 계정으로 첫 개발 기록 **학습 노트와 프로젝트 소개 자동 연결**을 생성(201)한 뒤 공개 API(200)에 표시되고 비공개 본문 문구는 응답에 없는 것을 확인했다.
+- WSL 배포 성공: API와 사이트 200, 백업 `/home/magnoria/deploy-20261219_112152`. Vercel `boardspring-wsl` production 배포 성공: https://vercel.com/magnoria-7708s-projects/boardspring-wsl/8wvkAyzeQJgRvH4PjGtcX3uCtBZf
+
+### 33. 반복 로그인 실패 제한 (2026-12-19)
+
+- 같은 이메일 또는 같은 클라이언트 주소에서 15초 안에 비밀번호를 5회 틀리면 15초 동안 로그인을 막고 HTTP 429를 반환한다. 성공한 로그인은 이메일과 주소의 실패 횟수를 초기화한다. 이메일 존재 여부가 드러나지 않도록 없는 이메일 시도도 같은 제한에 포함한다.
+- 제한 기록은 서버 메모리에 보관되므로 API 재시작 시 초기화된다. 여러 서버 인스턴스에 배포한다면 공유 저장소 기반 제한으로 바꿔야 한다.
+- 구현: `LoginAttemptLimiter.java`, `UserService.java`, `UserController.java`. 단위 테스트 `LoginAttemptLimiterTests.java`에서 임계값, 계정·주소 제한, 성공 후 초기화를 확인했다.
+- 검증: 전체 Gradle `test bootJar` 통과. 배포 스크립트 빌드·WSL API 및 사이트 200·Vercel production READY 및 사이트 200·저장소 파일 비노출 검사를 통과했다. Vercel API의 실패 로그인 실제 요청은 배포 보호로 인해 이 세션에서 응답 코드를 판정하지 못했다.
+- WSL 백업: `/home/magnoria/deploy-20261219_131818`. Vercel 배포: https://vercel.com/magnoria-7708s-projects/boardspring-wsl/9uUQ9Eod8KC8U5vrjdR6coVrG7pN
+
+### 34. 로그인 성공 여우 알림 배너 (2026-12-19)
+
+- 기본 브라우저 alert 대신 여우 캐릭터가 보이는 환영 배너를 추가했다. 배너에 `로그인 성공!`과 로그인한 사람의 이름을 표시하고 5초 뒤 사라진다.
+- 일반 로그인과 체험 로그인 양쪽에서 같은 알림을 표시한다. 화면 읽기 도구에 상태 변경을 알리고, 작은 화면에서는 폭에 맞추며, 동작 줄이기 설정을 존중한다.
+- 구현 파일: `LoginPage.jsx`, `DemoLoginButton.jsx`, `Layout.jsx`, `styles.css`. 캐릭터 이미지는 기존 `/mascot/wave.webp`를 사용한다.
+- 검증: WSL용 Vite 빌드 성공. 실제 로그인 브라우저 시각 검증은 수행하지 않았다.
+
+### 35. 로그인 여우 알림 표시 오류 수정과 기록 동기화 (2026-12-19)
+
+- 처음 배포한 여우 알림이 나타나지 않아 `Layout.jsx`에서 로그인 성공 표시값을 React 화면 초기화 시 한 번 읽도록 변경했다. 표시 효과 안에서 값을 읽고 지우면 StrictMode 실행 과정에서 알림이 사라질 수 있었다.
+- WSL용 Vite 빌드 성공. WSL API와 사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. 실제 로그인 화면 시각 검증은 수행하지 않았다.
+- WSL 백업: `/home/magnoria/deploy-20261219_133035`. 수정 배포: https://vercel.com/magnoria-7708s-projects/boardspring-wsl/9aaneKBPF6qqAqHHvDw2i8MjkXh8
+- 누락됐던 로그인 제한과 여우 알림 작업을 노션 운영 기록과 배포 사이트 관리자 학습 노트 양쪽에 추가했다. 향후 완료한 개발 작업도 같은 방식으로 두 곳에 기록한다.
+
+### 36. 일반회원 내 활동과 북마크 (2026-12-19)
+
+- 회원 메뉴에 `내 활동`과 `북마크`를 추가했다. 내 활동에서 본인이 쓴 글, 댓글, 반응을 모아 보고 각 글로 이동할 수 있다. 글 상세에서 북마크를 저장·해제하고 북마크 목록에서 다시 열 수 있다.
+- 서버는 로그인 토큰의 사용자 ID로만 `GET /api/me/activity`, `GET /api/me/bookmarks`, `GET/PUT/DELETE /api/me/bookmarks/{postId}`를 처리한다. 북마크는 `(post_id, user_id)` 고유 제약으로 중복을 막는다. 글 삭제 때 관련 북마크를 정리한다.
+- DB SQL `deploy/wsl/sql/2026-12-19_post_bookmarks.sql`을 먼저 적용했다. 구현은 `PostBookmark`, `PostBookmarkRepository`, `MyActivityController`, 기존 글·댓글·반응 저장소, `PostService`, React 회원 화면과 글 상세·메뉴에 있다.
+- Gradle 전체 테스트·`bootJar`와 WSL용 React 빌드 통과. WSL API·사이트 200, Vercel production READY·사이트 200·저장소 파일 비노출 확인. 임시 관리자 계정으로 운영 `내 활동`과 `북마크 목록` API 각각 200을 확인했다. 운영 글 목록이 비어 있어 북마크 저장·해제는 실제 글로 시험하지 못했다.
+- WSL 백업 `/home/magnoria/deploy-20261219_133934`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/2RXcaxot5fhrvZLgD5aLBdyudpvo
+
+### 37. 일반회원 개인 학습노트 (2026-12-19)
+
+- 회원 메뉴에 `나의 학습노트`를 추가했다. 제목·주제·태그·본문을 작성하고 검색, 읽기, 수정, 삭제할 수 있다. 관리자 개발 기록과 별도 `member_notes`, `member_note_tags` 테이블을 사용한다.
+- API `GET/POST /api/me/notes`, `GET/PUT/DELETE /api/me/notes/{id}`는 로그인한 사용자 ID로만 조회·수정·삭제한다. 다른 사용자의 노트는 404를 반환한다. 공개 프로젝트 소개 API와 연결하지 않는다.
+- SQL `deploy/wsl/sql/2026-12-19_member_notes.sql` 먼저 적용. 구현 파일은 `MemberNote`, `MemberNoteRepository`, `MemberNoteController`, `MemberNotesPage.jsx` 및 메뉴·스타일. 소유자별 조회 테스트를 추가했다.
+- Gradle 전체 테스트와 `bootJar`, WSL용 Vite 빌드 통과. WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인.
+- 운영 API에서 임시 관리자 계정의 노트 작성 201·본인 읽기 200, 다른 체험 계정의 읽기·수정·삭제 404, 목록 비노출을 확인했다. 시험 노트는 삭제했다.
+- WSL 백업 `/home/magnoria/deploy-20261219_134533`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/5NxY5KkeoRTTRDXvgZ6U8C69ocWV
+
+### 38. 회원 학습노트 선택적 공유 게시판 (2026-12-19)
+
+- 회원 노트는 기본 비공개다. 작성자가 노트에서 `공유 게시판에 올리기`를 선택할 때 제목·본문·태그·작성자 이름이 공개된다는 안내와 확인을 보여 준다. 공유 해제 시 목록과 글 주소에서 즉시 사라진다.
+- `member_notes.shared`를 `FALSE` 기본값으로 추가한다. SQL `deploy/wsl/sql/2026-12-19_member_note_sharing.sql`을 먼저 적용해 기존 노트도 비공개로 유지했다.
+- 작성자만 `PUT /api/me/notes/{id}/sharing`으로 공개 상태를 바꿀 수 있다. `GET /api/shared-notes`와 `GET /api/shared-notes/{id}`는 공유된 노트만 제공하고 공유되지 않은 ID는 404를 반환한다.
+- 구현 파일: `MemberNote`, `MemberNoteRepository`, `MemberNoteController`, `SharedNoteController`, `MemberNotesPage.jsx`, `SharedNotesPage.jsx`, `App.jsx`, `Layout.jsx`, `SecurityConfig`.
+- Gradle 전체 테스트·`bootJar`, WSL용 Vite 빌드 통과. 운영 API에서 비공개 읽기 404, 다른 계정 공유 요청 404, 작성자 공유 200·공개 읽기 200·목록 표시, 공유 해제 후 읽기 404를 확인하고 시험 노트를 삭제했다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_140610`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/7bndLtPhDVdLgxxvgfeRRC8Yg4YN
+
+### 39. 회원 노트 새 노트 취소 버튼 스타일 수정 (2026-12-19)
+
+- 새 노트 작성 화면의 취소 버튼에 보조 버튼 클래스가 빠져 기본 브라우저 버튼으로 보였다. `MemberNotesPage.jsx`에 기존 `action-button secondary-button`을 적용하고 `styles.css`에 저장·취소 버튼 간격을 추가했다.
+- WSL용 React 빌드 통과. WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인. 브라우저 시각 캡처는 수행하지 않았다.
+- WSL 백업 `/home/magnoria/deploy-20261219_141250`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/8W9xk9utcJ9S4Kp7wzN3dAdCjfoK
+
+### 40. 사이드 메뉴 분류 정리 (2026-12-19)
+
+- `Layout.jsx` 메뉴를 요청한 순서로 정리했다. **게시판** 아래에 공지사항·게시글 목록·글 작성, **지식** 아래에 공유 학습노트·나의 학습노트·북마크, **입실 확인** 아래에 내 활동을 배치했다. 로그인 전에는 로그인 전용 메뉴와 입실 확인 분류를 숨긴다.
+- WSL용 React 빌드 통과. WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인. 브라우저 시각 캡처는 수행하지 않았다.
+- WSL 백업 `/home/magnoria/deploy-20261219_141751`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/Cpc3k91UsuDX3vbsGhqU3MgLAfJ4
+
+### 41. 내 활동 화면 가독성 개선 (2026-12-19)
+
+- `MyActivityPage.jsx`와 새 `MyActivityPage.css`에서 상단 활동 합계, 글·댓글·반응별 카드, 항목 링크와 빈 목록 안내를 정리했다. 반응 종류는 한국어 이름과 그림문자로 표시한다.
+- 큰 화면은 세 열, 좁은 화면은 한 열로 표시한다. 링크 키보드 포커스를 보이도록 했다.
+- WSL용 React 빌드 통과. WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인. 브라우저 시각 캡처는 수행하지 않았다.
+- WSL 백업 `/home/magnoria/deploy-20261219_142105`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/CjS5HRdJpXsoYw7fTG2sRrizjYw2

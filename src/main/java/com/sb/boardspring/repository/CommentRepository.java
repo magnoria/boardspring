@@ -10,6 +10,8 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 
 public interface CommentRepository extends JpaRepository<Comment, Long> {
+    @EntityGraph(attributePaths = "post")
+    List<Comment> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     // 작성자 이름까지 한 번에 (댓글마다 users 를 따로 조회하지 않게)
     @EntityGraph(attributePaths = "user")

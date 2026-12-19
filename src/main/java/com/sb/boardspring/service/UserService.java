@@ -22,6 +22,8 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final ActivityLogService activityLog;
+    private final RefreshTokenService refreshTokens;
+    private final LoginAttemptLimiter loginAttempts;
 
     // 포트폴리오 체험 계정 (DemoAccountInitializer 가 만들어 둠)
     @Value("${demo.enabled:true}")
@@ -31,11 +33,13 @@ public class UserService {
     private String demoEmail;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
-                       ActivityLogService activityLog){
+                       ActivityLogService activityLog, RefreshTokenService refreshTokens, LoginAttemptLimiter loginAttempts){
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
         this.activityLog = activityLog;
+        this.refreshTokens = refreshTokens;
+        this.loginAttempts = loginAttempts;
 
     }
 
@@ -76,15 +80,18 @@ public class UserService {
         if (demo.getStatus() != UserStatus.APPROVED) {
             throw new ForbiddenException("지금은 체험 계정을 사용할 수 없습니다.");
         }
-        String token = jwtUtil.createToken(demo.getId(), demo.getEmail(), UserRole.USER.name());
+        RefreshTokenService.Pair pair = refreshTokens.issue(demo, UserRole.USER.name());
         activityLog.record(ActivityLogService.USER, "DEMO_LOGIN", demo.getId(), "USER", demo.getId(), "체험 계정 로그인");
-        return new LoginResponse(demo.getId(), demo.getName(), demo.getEmail(), UserRole.USER.name(), token, "체험 계정으로 로그인했습니다.");
+        return new LoginResponse(demo.getId(), demo.getName(), demo.getEmail(), UserRole.USER.name(),
+                pair.accessToken(), pair.refreshToken(), "체험 계정으로 로그인했습니다.");
     }
 
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginRequest request, String clientAddress) {
+        loginAttempts.check(request.getEmail(), clientAddress);
         // 실패도 기록 (누가 남의 계정을 계속 시도하는지 관리자가 볼 수 있게). 비밀번호는 절대 기록하지 않음
         User user = userRepository.findByEmail(request.getEmail()).orElse(null);
         if (user == null) {
+            loginAttempts.failed(request.getEmail(), clientAddress);
             activityLog.recordAnonymous(ActivityLogService.USER, "LOGIN_FAIL", "없는 이메일: " + request.getEmail());
             throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
         }
@@ -92,6 +99,7 @@ public class UserService {
         boolean isMatch = request.getPassword() != null && passwordEncoder.matches(request.getPassword(), user.getPassword());
 
         if (!isMatch) {
+            loginAttempts.failed(request.getEmail(), clientAddress);
             activityLog.record(ActivityLogService.USER, "LOGIN_FAIL", user.getId(), "USER", user.getId(), "비밀번호 틀림");
             throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
 
@@ -108,8 +116,10 @@ public class UserService {
             throw new ForbiddenException("관리자 승인 대기 중입니다. 승인 후 로그인할 수 있습니다.");
         }
 
+        loginAttempts.succeeded(request.getEmail(), clientAddress);
+
         String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
-        String token = jwtUtil.createToken(user.getId(), user.getEmail(), role);
+        RefreshTokenService.Pair pair = refreshTokens.issue(user, role);
         activityLog.record(ActivityLogService.USER, "LOGIN", user.getId(), "USER", user.getId(),
                 "ADMIN".equals(role) ? "관리자 로그인" : "로그인");
 
@@ -118,7 +128,8 @@ public class UserService {
                 user.getName(),
                 user.getEmail(),
                 role,
-                token,
+                pair.accessToken(),
+                pair.refreshToken(),
                 "로그인 성공"
         );
 

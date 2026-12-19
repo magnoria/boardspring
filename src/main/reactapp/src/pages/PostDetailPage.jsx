@@ -12,6 +12,8 @@ function PostDetailPage(){
 
     const [post, setPost] = useState(null);
     const [message, setMessage] = useState('');
+    const [bookmarked, setBookmarked] = useState(false);
+    const [bookmarkBusy, setBookmarkBusy] = useState(false);
     
     const loginUserId = Number(localStorage.getItem('userId'));
 
@@ -26,6 +28,21 @@ function PostDetailPage(){
         };
         fetchPost();
     }, [id])
+
+    useEffect(() => {
+        if (!localStorage.getItem('token')) return
+        apiFetch(`/api/me/bookmarks/${id}`).then(setBookmarked).catch(() => {})
+    }, [id])
+
+    const toggleBookmark = async () => {
+        if (bookmarkBusy) return
+        setBookmarkBusy(true)
+        try {
+            await apiFetch(`/api/me/bookmarks/${id}`, { method: bookmarked ? 'DELETE' : 'PUT' })
+            setBookmarked(!bookmarked)
+        } catch (error) { setMessage(error.message) }
+        finally { setBookmarkBusy(false) }
+    }
 
     const handleDelete = async () => {
         const ok = confirm('정말 삭제하시겠습니까?');
@@ -71,6 +88,7 @@ function PostDetailPage(){
   <ReactionBar postId={post.id} />
 
   <div className="button-group">
+    {localStorage.getItem('token') && <button type="button" className="action-button secondary-button" onClick={toggleBookmark} disabled={bookmarkBusy} aria-pressed={bookmarked}>{bookmarked ? '🔖 북마크 해제' : '🔖 북마크 저장'}</button>}
     <Link to="/" className="action-button secondary-button">
       목록
     </Link>

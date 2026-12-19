@@ -26,8 +26,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/posts/**").permitAll()
                         // 공지 읽기는 누구나 (쓰기는 /api/admin/notices → 아래 ADMIN 규칙)
                         .requestMatchers(HttpMethod.GET, "/api/notices", "/api/notices/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/project-updates").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/shared-notes", "/api/shared-notes/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/users/signup", "/api/users/login", "/api/users/demo-login").permitAll()
+                        .requestMatchers("/api/users/signup", "/api/users/login", "/api/users/demo-login", "/api/users/refresh").permitAll()
                         // 짧게 쓰는 받기 주소: 토큰 대신 주소 안의 무작위 값(5분 유효)으로 확인 → DownloadLinkService
                         //  (관리자가 /api/admin/files/{id}/download-link 로 만든 주소만 통함)
                         .requestMatchers(HttpMethod.GET, "/api/files/download/**").permitAll()
