@@ -1,4 +1,81 @@
-# 🖥️ boardspring
+# boardspring · magnoria 게시판
+
+Spring Boot와 React로 만든 게시판입니다. 글을 쓰고 읽는 기능에서 시작해 회원별 학습노트, 공유 노트, 관리자 운영 기능까지 확장했습니다. 이 소개는 `feature/wsl-server-portfolio` 브랜치 기준입니다.
+
+[게시판 체험하기](https://boardspring-wsl.vercel.app/) · [프로젝트 소개](https://boardspring-wsl.vercel.app/about) · [WSL 구축·배포 기록](deploy/wsl/README.md)
+
+> 체험 사이트의 API와 데이터베이스는 개인 PC의 WSL에서 실행됩니다. PC나 터널이 꺼져 있으면 화면은 열려도 데이터 요청이 실패할 수 있습니다. 회원가입 후에는 관리자 승인이 필요하며, 사이트의 체험 계정 버튼으로 일반 회원 화면을 둘러볼 수 있습니다.
+
+## 주요 기능
+
+| 영역 | 구현 내용 |
+| --- | --- |
+| 게시판 | 게시글 작성·수정·삭제, 페이지 이동, 작성자 이름·본문 검색, 댓글·반응·인기글, 공지사항 |
+| 회원 | 가입 승인, 로그인, 내 활동, 게시글 북마크 |
+| 학습노트 | 개인 노트 작성·수정·삭제, 작성 중 브라우저 임시저장, 본문 검색·태그 필터, 학습 상태 표시 |
+| 공유 노트 | 회원이 선택해 공개, 공개 노트 검색·댓글·저장하기 |
+| 관리자 | 회원 승인, 공지 관리, 파일함, 활동 기록, 서버 상태, 개발 기록용 학습노트 |
+| 프로젝트 소개 | 관리자 개발 기록 중 공개용 요약을 자동으로 표시 |
+
+인증에는 1시간짜리 접근 토큰과 HTTP 전용 쿠키에 담긴 갱신 토큰을 사용합니다. 화면이 열린 동안 만료 전에 갱신하고, 요청이 만료된 토큰으로 실패한 경우에도 재발급을 시도합니다. 반복 로그인 실패는 이메일과 서버가 인식한 접속 주소의 조합별로 제한합니다.
+
+## 기술과 배포 구조
+
+| 구분 | 기술 |
+| --- | --- |
+| 화면 | React 19, Vite 8, React Router 7, CSS |
+| API | Java 17, Spring Boot 3.5, Spring Security, Spring Data JPA, JWT |
+| 데이터베이스 | PostgreSQL 18(WSL 배포), H2(기본 로컬 실행·테스트) |
+| 운영 | WSL2 Ubuntu, nginx, systemd, Cloudflare 빠른 터널, Vercel |
+
+```text
+브라우저 → Vercel(React 화면) → /api 재작성 → Cloudflare 터널
+                                           ↓
+                              WSL nginx → Spring Boot → PostgreSQL
+```
+
+Vercel에는 빌드된 화면 파일만 올립니다. API와 DB는 WSL에서 실행하며, nginx가 API 요청을 Spring Boot로 전달합니다. 빠른 터널 주소는 WSL을 다시 시작하면 바뀔 수 있어 Vercel의 API 연결도 다시 배포해야 할 수 있습니다. WSL 배포 스크립트는 기존 파일을 백업하고 JAR 체크섬, 서비스 재시작, HTTP 응답을 확인합니다.
+
+## 로컬에서 실행
+
+Java 17과 Node.js가 필요합니다. 기본 설정은 메모리 H2 데이터베이스를 사용하므로 PostgreSQL 없이 API를 실행할 수 있습니다. 로컬 데이터는 서버를 재시작하면 초기화됩니다.
+
+```powershell
+# 저장소 루트: API 실행
+.\gradlew.bat bootRun
+```
+
+다른 PowerShell 창에서 화면을 실행합니다.
+
+```powershell
+Set-Location src/main/reactapp
+npm ci
+$env:VITE_API_BASE_URL = 'http://localhost:8080'
+npm run dev
+```
+
+화면은 `http://localhost:5173`에서 열립니다. 로컬 실행에 지속적인 JWT 서명 키가 필요하면 `JWT_SECRET` 환경 변수를 설정합니다. 설정하지 않으면 서버를 다시 시작할 때 로그인 상태가 유지되지 않습니다. 관리자 전용 기능과 체험 계정은 서버에 해당 계정·권한을 준비해야 사용할 수 있습니다.
+
+## 검사와 배포 기록
+
+```powershell
+# 저장소 루트
+.\gradlew.bat test bootJar
+
+# 화면
+Set-Location src/main/reactapp
+npm run build -- --mode wsl
+```
+
+WSL 서버 구성, SQL 적용 순서, 배포·되돌리기 명령과 기능별 검증 결과는 [운영 설명서](deploy/wsl/README.md)에 기록했습니다. 현재 작업 브랜치는 `feature/wsl-server-portfolio`이며, `master`의 기존 Render/Vercel 배포와 별도로 운영합니다.
+
+---
+
+## 이전 버전 기록: Render·Vercel 구성
+
+아래는 초기 게시판을 Render와 Vercel에 배포했을 때의 기록입니다. 위의 WSL 실습 브랜치와 기능·배포 환경이 다릅니다.
+
+### 🖥️ boardspring 초기 버전
 
 > JWT 기반 인증과 React + Spring Boot 구조를 적용한 게시판 프로젝트입니다.
 > 회원가입, 로그인, 게시글 CRUD, 페이징 처리 및 배포까지 직접 구현했습니다.
