@@ -1,6 +1,7 @@
 package com.sb.boardspring.controller;
 
 import com.sb.boardspring.entity.MemberNote;
+import com.sb.boardspring.entity.LearningStatus;
 import com.sb.boardspring.repository.MemberNoteRepository;
 import com.sb.boardspring.repository.UserRepository;
 import jakarta.validation.Valid;
@@ -27,19 +28,24 @@ public class MemberNoteController {
     public record Draft(@NotBlank @Size(max = 120) String title,
                         @NotBlank @Size(max = 60) String topic,
                         @NotBlank @Size(max = 50_000) String body,
-                        @Size(max = 12) List<@NotBlank @Size(max = 40) String> tags) {}
-    public record Summary(Long id, String title, String topic, Instant updatedAt, List<String> tags, boolean shared) {
-        static Summary from(MemberNote n) { return new Summary(n.getId(), n.getTitle(), n.getTopic(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared()); }
+                        @Size(max = 12) List<@NotBlank @Size(max = 40) String> tags,
+                        LearningStatus learningStatus) {}
+    public record Summary(Long id, String title, String topic, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus) {
+        static Summary from(MemberNote n) { return new Summary(n.getId(), n.getTitle(), n.getTopic(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus()); }
     }
-    public record Detail(Long id, String title, String topic, String body, Instant updatedAt, List<String> tags, boolean shared) {
-        static Detail from(MemberNote n) { return new Detail(n.getId(), n.getTitle(), n.getTopic(), n.getBody(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared()); }
+    public record Detail(Long id, String title, String topic, String body, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus) {
+        static Detail from(MemberNote n) { return new Detail(n.getId(), n.getTitle(), n.getTopic(), n.getBody(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus()); }
     }
 
     @GetMapping @Transactional(readOnly = true)
-    public ResponseEntity<List<Summary>> list(@AuthenticationPrincipal Long userId) {
+    public ResponseEntity<List<Summary>> list(@AuthenticationPrincipal Long userId,
+                                              @RequestParam(defaultValue = "") String q,
+                                              @RequestParam(defaultValue = "") String tag) {
         requireUser(userId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(notes.findByUserIdOrderByUpdatedAtDesc(userId).stream().map(Summary::from).toList());
+                .body(notes.findByUserIdOrderByUpdatedAtDesc(userId).stream()
+                        .filter(note -> NoteSearch.matches(note, q, tag, null))
+                        .map(Summary::from).toList());
     }
     @GetMapping("/{id}") @Transactional(readOnly = true)
     public ResponseEntity<Detail> read(@PathVariable Long id, @AuthenticationPrincipal Long userId) {
@@ -48,13 +54,16 @@ public class MemberNoteController {
     @PostMapping
     public ResponseEntity<Detail> create(@Valid @RequestBody Draft draft, @AuthenticationPrincipal Long userId) {
         requireUser(userId);
-        MemberNote note = notes.save(new MemberNote(users.getReferenceById(userId), draft.title(), draft.topic(), draft.body(), cleanTags(draft.tags())));
+        MemberNote note = new MemberNote(users.getReferenceById(userId), draft.title(), draft.topic(), draft.body(), cleanTags(draft.tags()));
+        if (draft.learningStatus() != null) note.setLearningStatus(draft.learningStatus());
+        note = notes.save(note);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(Detail.from(note));
     }
     @PutMapping("/{id}") @Transactional
     public ResponseEntity<Detail> update(@PathVariable Long id, @Valid @RequestBody Draft draft, @AuthenticationPrincipal Long userId) {
         MemberNote note = mine(id, userId);
         note.revise(draft.title(), draft.topic(), draft.body(), cleanTags(draft.tags()));
+        if (draft.learningStatus() != null) note.setLearningStatus(draft.learningStatus());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Detail.from(note));
     }
     @DeleteMapping("/{id}") @Transactional
@@ -69,6 +78,14 @@ public class MemberNoteController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Detail.from(note));
     }
     public record Sharing(boolean shared) {}
+    public record StatusChange(@jakarta.validation.constraints.NotNull LearningStatus learningStatus) {}
+    @PutMapping("/{id}/status") @Transactional
+    public ResponseEntity<Detail> changeStatus(@PathVariable Long id, @Valid @RequestBody StatusChange change,
+                                               @AuthenticationPrincipal Long userId) {
+        MemberNote note = mine(id, userId);
+        note.setLearningStatus(change.learningStatus());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Detail.from(note));
+    }
     private MemberNote mine(Long id, Long userId) {
         requireUser(userId);
         return notes.findByIdAndUserId(id, userId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

@@ -1442,3 +1442,67 @@ npx vercel@latest login
 - 큰 화면은 세 열, 좁은 화면은 한 열로 표시한다. 링크 키보드 포커스를 보이도록 했다.
 - WSL용 React 빌드 통과. WSL API·사이트 200, Vercel `boardspring-wsl` READY·사이트 200·저장소 파일 비노출 확인. 브라우저 시각 캡처는 수행하지 않았다.
 - WSL 백업 `/home/magnoria/deploy-20261219_142105`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/CjS5HRdJpXsoYw7fTG2sRrizjYw2
+
+### 42. 회원 학습노트 작성 중 자동 임시저장 (2026-12-19)
+
+- 새 노트 또는 기존 노트를 편집하는 동안 입력 내용을 브라우저 `localStorage`에 자동 저장한다. 페이지를 새로고침한 뒤 `임시 노트 이어쓰기` 또는 `수정 이어쓰기`를 누르면 작성 중이던 내용을 복원한다.
+- 임시저장 내용은 로그인 사용자와 노트별로 구분한다. 서버에 저장을 완료하거나 취소 버튼을 누르면 해당 임시저장을 지운다. 브라우저 저장 공간을 사용할 수 없는 경우에도 편집 자체는 계속할 수 있다.
+- 변경 파일: `src/main/reactapp/src/pages/MemberNotesPage.jsx`, `src/main/reactapp/src/pages/memberNoteDraft.js`, `src/main/reactapp/src/styles.css`, `src/main/reactapp/test/memberNoteDraft.test.js`.
+- 검사: 변경 JSX ESLint, 임시저장 단위 테스트, `npm run build -- --mode wsl` 통과. 실제 브라우저에서 새 노트 본문 입력 → 새로고침 → 이어쓰기 복원 → 취소 후 임시저장 삭제를 확인했다. 시험 노트는 서버에 만들지 않았다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_231457`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/CrLZNXxevuZdGskG5E4z5yoWPN6X
+- 임시저장은 현재 브라우저와 기기에만 남는다. 다른 기기와 동기화되거나 서버에 백업되지는 않는다.
+
+### 43. 회원·공유 학습노트 본문 검색과 태그 필터 (2026-12-19)
+
+- `나의 학습노트`와 `공유 학습노트`에서 검색어를 입력하면 제목·주제·본문·태그를 찾는다. 공유 노트는 작성자 이름도 검색한다. 태그 필터에서는 등록된 태그를 골라 정확히 일치하는 노트만 볼 수 있으며, 검색어와 태그를 함께 적용할 수 있다.
+- 목록 API에 선택적 `q`, `tag` 매개변수를 추가했다. 기존 매개변수 없는 요청은 그대로 동작한다. 회원 API는 로그인 사용자 노트만, 공유 API는 공유된 노트만 조회한 뒤 조건을 적용한다. 검색은 대소문자를 구분하지 않으며 태그 필터는 정확히 일치한다. DB 스키마 변경은 없다.
+- 변경 파일: `MemberNoteController.java`, `SharedNoteController.java`, `NoteSearch.java`, `MemberNotesPage.jsx`, `SharedNotesPage.jsx`, `SharedNotesPage.css`, `NoteSearchTests.java`.
+- Gradle 전체 테스트와 `bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. 임시 노트를 만들고 회원 본문 검색, 태그 필터, 조합 조건, 공유 노트 본문·태그 검색을 API로 확인했다. 실제 브라우저에서도 두 목록의 본문 검색·태그 필터를 확인한 뒤 시험 노트를 삭제했다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_232406`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/2wcLh65LkJN6ZvwkKUyRwE9DU1dp
+
+### 44. 공유 학습노트 댓글 (2026-12-19)
+
+- 공유된 노트 상세에서 누구나 댓글을 읽을 수 있다. 로그인한 회원은 1,000자까지 댓글을 쓰고 본인 댓글을 삭제할 수 있으며 관리자는 다른 회원 댓글도 삭제할 수 있다. 비공개 노트나 공유를 해제한 노트의 댓글 API는 404를 반환한다.
+- SQL `deploy/wsl/sql/2026-12-19_member_note_comments.sql`로 `member_note_comments` 테이블과 노트별 조회 인덱스를 만들었다. 노트 또는 작성자 계정 삭제 시 관련 댓글도 함께 삭제한다. 작성·삭제 권한은 서버가 토큰의 사용자 ID와 관리자 역할로 판단한다.
+- 변경 파일: `MemberNoteComment.java`, `MemberNoteCommentRepository.java`, `SharedNoteCommentController.java`, `SharedNotesPage.jsx`, `SharedNotesPage.css` 및 위 SQL.
+- SQL 적용 후 Gradle 전체 테스트·`bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. 임시 노트로 비공개 접근 404, 비회원 읽기 200·쓰기 차단, 빈 내용·길이 초과 400, 작성 201·삭제 204, 공유 해제 후 404를 확인했다. 실제 브라우저에서 댓글 작성·삭제를 확인하고 시험 노트를 지웠다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_233949`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/8A5a2W61oWXGwH2d3sa6Qv3JE9KJ
+
+### 45. 공유 학습노트 저장하기 (2026-12-19)
+
+- 로그인한 회원은 공유 노트 상세에서 `노트 저장하기`를 누르고, `저장 해제`로 취소할 수 있다. 공유 노트 목록의 `저장한 노트만 보기`로 본인 저장 목록을 다시 본다. 그 목록에도 본문 검색과 태그 필터가 적용된다.
+- SQL `deploy/wsl/sql/2026-12-19_saved_shared_notes.sql`로 회원·노트별 고유 저장 관계를 만들었다. 저장 목록은 로그인 사용자와 현재 공유 상태인 노트만 보여 준다. 공유가 해제되면 목록에서 숨고 다시 공유하면 기존 저장 관계가 표시된다. 노트나 회원 계정 삭제 시 관계도 정리된다.
+- API는 `GET /api/me/saved-notes`(선택적 `q`, `tag`), `GET/PUT/DELETE /api/me/saved-notes/{noteId}`이다. 저장은 현재 공유 중인 노트에만 허용하고, 중복 저장 요청은 기존 관계를 유지한다. 변경 파일: `SavedSharedNote.java`, `SavedSharedNoteRepository.java`, `SavedSharedNoteController.java`, `SharedNotesPage.jsx`, `SharedNotesPage.css`, `SavedSharedNoteRepositoryTests.java` 및 SQL.
+- SQL 적용 후 Gradle 전체 테스트·`bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. 임시 노트로 비공개 저장 404, 비회원 저장 차단, 중복 저장 방지, 검색·태그 조건, 공유 해제 시 목록 숨김과 재공유 후 복원 확인. 실제 브라우저에서 저장 → 저장 목록 보기 → 저장 해제를 확인하고 시험 노트를 삭제했다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_234519`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/3Miu1nKR8mLpFQMKrtC44jHRdx2a
+
+### 46. 회원 학습노트 학습 상태 표시 (2026-12-19)
+
+- 회원 노트의 상태를 `학습 중`, `복습 중`, `완료`로 표시한다. 새 노트는 `학습 중`이 기본값이다. 작성 화면에서 상태를 정하거나 본인 노트 상세의 선택기로 바로 변경할 수 있다. 개인 목록·본문, 공유 목록·본문, 저장한 공유 노트 목록에 상태 배지를 보여 준다.
+- SQL `deploy/wsl/sql/2026-12-19_member_note_learning_status.sql`로 `member_notes.learning_status` 열을 추가하고 기존 노트에 `IN_PROGRESS` 기본값을 부여했다. 서버는 `PUT /api/me/notes/{id}/status`에서 노트 소유자만 상태를 바꾼다. 기존 클라이언트의 상태 없는 작성·수정 요청도 처리한다. 잘못된 상태 값과 빈 상태 변경은 400으로 거부한다.
+- 변경 파일: `LearningStatus.java`, `MemberNote.java`, `MemberNoteController.java`, `SharedNoteController.java`, `learningStatus.js`, `MemberNotesPage.jsx`, `SharedNotesPage.jsx`, `SharedNotesPage.css`, `styles.css`, `MemberNoteRepositoryTests.java` 및 SQL.
+- SQL 적용 후 Gradle 전체 테스트·`bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. 임시 노트로 기본값, 상태 변경·재조회, 상태 필드가 없는 기존 수정 요청, 잘못된 상태 거부, 공유·저장 목록 표시를 API에서 확인했다. 실제 브라우저에서 `완료`로 변경하고 새로고침 후 유지와 공유 화면 배지를 확인한 뒤 시험 노트를 삭제했다.
+- WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인. WSL 백업 `/home/magnoria/deploy-20261219_235829`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/DvwT7rgbTme9mzuhQNQi6AHgQnat
+
+### 47. 로그인 실패 제한이 다른 계정에 전파되는 문제 수정 (2026-12-20)
+
+- 이전 구현은 이메일과 접속 주소를 각각 15초간 차단했다. nginx 뒤에서 여러 요청의 접속 주소가 동일하게 보이면 한 계정의 5회 실패가 다른 계정의 로그인까지 429로 막았다.
+- `LoginAttemptLimiter.java`의 제한 키를 정규화한 이메일과 접속 주소의 **조합**으로 바꿨다. 같은 조합은 15초 안에 5회 실패하면 15초간 차단하고, 다른 이메일은 동일한 접속 주소를 사용해도 영향을 받지 않는다. 성공한 로그인은 그 조합의 실패 횟수만 지운다. `LoginAttemptLimiterTests.java`에서 계정·주소 간 격리와 성공 후 초기화를 확인한다.
+- Gradle 전체 테스트와 `bootJar`가 통과했다. WSL에 백엔드 JAR을 재배포한 뒤 API·사이트 200을 확인했다. Vercel 연습 사이트를 통한 실제 로그인 API에서 시험 이메일 A는 5회 실패 후 429, 같은 경로의 시험 이메일 B는 400(일반 인증 실패)으로 확인했다. 시험 실패 활동 기록 6건은 삭제했다.
+- WSL 백업 `/home/magnoria/deploy-20261220_172808`. 화면 코드는 바뀌지 않았고 Vercel의 기존 API 연결이 새 WSL 백엔드로 요청을 전달하므로 Vercel 재배포는 필요하지 않았다. 접속 주소는 현재 `getRemoteAddr()`를 사용하며 프록시 뒤에서는 동일하게 보일 수 있으나, 이메일별 차단 범위는 분리된다.
+
+### 48. 접속 IP 전달·터널 경로 점검과 운영 결정 (2026-12-20)
+
+- 요청 경로는 브라우저 → Vercel의 `/api/*` 재작성 → Cloudflare 빠른 터널 → 같은 WSL의 nginx → Spring Boot다. `getRemoteAddr()`는 바로 앞의 nginx 주소를 돌려주며, 같은 포트를 쓴다는 사실 때문에 IP가 같아지는 것은 아니다. nginx는 `X-Forwarded-For`를 Spring으로 전달하지만 로그인 제한 코드는 이 헤더를 사용하지 않는다.
+- 시험 요청으로 같은 PC의 공인 주소가 Vercel 경유 활동 기록의 첫 전달 주소와 일치하는 것을 값 노출 없이 확인했다. Vercel 경로에 넣은 가짜 `X-Forwarded-For`는 기록에 남지 않았으나, 공개 터널 주소로 직접 보낸 가짜 주소는 활동 기록에 남았다. 시험 요청으로 생긴 활동 기록은 모두 삭제했다. 따라서 첫 `X-Forwarded-For` 값을 로그인 제한에 그대로 쓰면 직접 터널 경로에서 위조가 가능하다. 활동 기록의 IP도 이 경로에서는 신뢰할 수 있는 접속 증거가 아니다.
+- 현재 빠른 터널은 재시작 때 주소가 바뀌어 Vercel 재작성 목적지를 갱신해야 하며, 주소를 아는 사람은 직접 접근할 수 있다. Cloudflare 관리형 터널은 무료 플랜에서도 사용 가능하지만 고정 공개 주소에는 사용할 도메인이 필요하다. 사용자는 현행 무료·임시 주소 운영을 유지하기로 했다.
+- 결정: nginx의 IP 신뢰 설정이나 서버 구성을 이번에는 바꾸지 않는다. 로그인 제한은 이미 수정된 이메일+`getRemoteAddr()` 조합을 유지해 다른 계정으로 차단이 전파되지 않게 한다. 실제 사용자 IP 기준 제한이 필요해지면 직접 터널 경로의 접근 보호와 전달 헤더 검증을 먼저 설계한다. 이번 점검은 코드·DB·배포 변경 없이 수행했다.
+- 참고: [Cloudflare 빠른 터널](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), [Cloudflare 전달 헤더 신뢰](https://developers.cloudflare.com/fundamentals/reference/http-headers/), [Vercel 재작성](https://vercel.com/docs/routing/rewrites).
+
+### 49. 게시글 목록 작성자 이름·본문 검색 (2026-12-20)
+
+- 게시글 목록에 검색 대상(작성자 이름/글 내용), 검색어, 검색·전체 보기 버튼을 추가했다. 검색 중에는 검색 결과만 보이며, 검색을 시작하거나 해제하면 첫 페이지로 돌아간다. 결과가 없을 때는 별도 안내를 보여 준다.
+- `GET /api/posts`에 선택적 `searchType=author|content`, `keyword`를 추가했다. 검색어가 없으면 기존 전체 목록을 유지한다. DB에서 대소문자 구분 없이 검색하고 기존 페이지 크기·정렬을 적용하므로 다른 페이지의 글도 찾을 수 있다. DB 구조 변경은 없다.
+- 변경 파일: `PostController.java`, `PostService.java`, `PostRepository.java`, `PostListPage.jsx`, `styles.css`, `PostRepositorySearchTests.java`.
+- Gradle 전체 테스트·`bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. WSL API에서 작성자 이름과 본문 검색으로 기존 게시글이 조회되는 것을 확인했다. 배포 사이트의 실제 브라우저에서 작성자 검색·본문 검색·결과 없음·전체 보기 복원을 확인했다. WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인.
+- WSL 백업 `/home/magnoria/deploy-20261220_190009`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/Hz5gcJEsnYeNXkdmmFKGLCBzxtT2

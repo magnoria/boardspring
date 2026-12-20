@@ -9,6 +9,9 @@ function PostListPage() {
   const [posts, setPosts] = useState([])
   const [notices, setNotices] = useState([])   // 맨 위에 고정할 공지 (관리자가 작성)
   const [message, setMessage] = useState('')
+  const [searchType, setSearchType] = useState('author')
+  const [keyword, setKeyword] = useState('')
+  const [search, setSearch] = useState({ type: 'author', term: '' })
 
   //페이징 처리 추가
   const[page, setPage] = useState(0)
@@ -19,17 +22,23 @@ function PostListPage() {
   useEffect(() => {
     const fetchPosts = async () => {
       try {
-        const data = await apiFetch(`/api/posts?page=${page}&size=10`)
+        const params = new URLSearchParams({ page: String(page), size: String(size) })
+        if (search.term) {
+          params.set('searchType', search.type)
+          params.set('keyword', search.term)
+        }
+        const data = await apiFetch(`/api/posts?${params}`)
 
         setPosts(data.content)
         setTotalPages(data.totalPages)
+        setMessage('')
       } catch (error) {
         setMessage(error.message)
       }
     }
 
     fetchPosts()
-  }, [page])
+  }, [page, search])
 
   // 공지는 페이지와 상관없이 한 번만 불러옴. 실패해도 게시글 목록은 보이게 조용히 넘김
   useEffect(() => {
@@ -52,16 +61,40 @@ function PostListPage() {
        }
 
    const goLast = () => {
-       setPage(totalPages - 1)
+       if (totalPages > 0) setPage(totalPages - 1)
        }
+
+  const submitSearch = (event) => {
+    event.preventDefault()
+    setPage(0)
+    setSearch({ type: searchType, term: keyword.trim() })
+  }
+
+  const clearSearch = () => {
+    setKeyword('')
+    setPage(0)
+    setSearch({ type: 'author', term: '' })
+  }
 
   return (
     <div className="board-wrap">
       <h2>자유게시판</h2>
 
+      <form className="post-search" onSubmit={submitSearch} role="search">
+        <label htmlFor="post-search-type">검색 대상</label>
+        <select id="post-search-type" value={searchType} onChange={(event) => setSearchType(event.target.value)}>
+          <option value="author">작성자 이름</option>
+          <option value="content">글 내용</option>
+        </select>
+        <label className="post-search-input" htmlFor="post-search-keyword">검색어</label>
+        <input id="post-search-keyword" type="search" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="검색어를 입력하세요" />
+        <button type="submit">검색</button>
+        {search.term && <button type="button" className="post-search-clear" onClick={clearSearch}>전체 보기</button>}
+      </form>
+
       {message && <p className="error">{message}</p>}
 
-      <PopularPosts />
+      {!search.term && <PopularPosts />}
 
       <table className="board-table post-table">
         <thead>
@@ -74,7 +107,7 @@ function PostListPage() {
 
         <tbody>
           {/* 공지사항: DB 에서 불러와 맨 위에 고정 */}
-          {notices.map((n) => (
+          {!search.term && notices.map((n) => (
             <tr key={`notice-${n.id}`} className='notice-row'>
               <td className="cell-no">공지</td>
               <td className="title-cell">
@@ -88,7 +121,7 @@ function PostListPage() {
           {posts.length === 0 ? (
             <tr>
               <td colSpan="3" className="empty">
-                게시글이 없습니다.
+                {search.term ? '검색 결과가 없습니다.' : '게시글이 없습니다.'}
               </td>
             </tr>
           ) : (

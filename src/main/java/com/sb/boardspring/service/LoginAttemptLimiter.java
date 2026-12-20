@@ -5,9 +5,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Limits repeated failed login attempts per normalized account and client address. */
+/** Limits repeated failed login attempts for each account and client address pair. */
 @Component
 public class LoginAttemptLimiter {
     private static final int MAX_FAILURES = 5;
@@ -17,37 +18,33 @@ public class LoginAttemptLimiter {
 
     public void check(String email, String clientAddress) {
         long now = System.currentTimeMillis();
-        for (String key : keys(email, clientAddress)) {
-            State state = states.get(key);
-            if (state != null && state.blockedUntil > now) {
-                long seconds = Math.max(1, (state.blockedUntil - now + 999) / 1000);
-                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                        "로그인 시도가 너무 많습니다. " + seconds + "초 후 다시 시도하세요.");
-            }
+        State state = states.get(key(email, clientAddress));
+        if (state != null && state.blockedUntil > now) {
+            long seconds = Math.max(1, (state.blockedUntil - now + 999) / 1000);
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "로그인 시도가 너무 많습니다. " + seconds + "초 후 다시 시도하세요.");
         }
     }
 
     public void failed(String email, String clientAddress) {
         long now = System.currentTimeMillis();
-        for (String key : keys(email, clientAddress)) {
-            states.compute(key, (ignored, previous) -> {
-                State state = previous == null || now - previous.windowStarted >= WINDOW_MS
-                        ? new State(now, 0, 0) : previous;
-                int failures = state.failures + 1;
-                return new State(state.windowStarted, failures,
-                        failures >= MAX_FAILURES ? now + BLOCK_MS : state.blockedUntil);
-            });
-        }
+        states.compute(key(email, clientAddress), (ignored, previous) -> {
+            State state = previous == null || now - previous.windowStarted >= WINDOW_MS
+                    ? new State(now, 0, 0) : previous;
+            int failures = state.failures + 1;
+            return new State(state.windowStarted, failures,
+                    failures >= MAX_FAILURES ? now + BLOCK_MS : state.blockedUntil);
+        });
     }
 
     public void succeeded(String email, String clientAddress) {
-        for (String key : keys(email, clientAddress)) states.remove(key);
+        states.remove(key(email, clientAddress));
     }
 
-    private String[] keys(String email, String address) {
-        String normalizedEmail = email == null ? "" : email.trim().toLowerCase();
-        String normalizedAddress = address == null ? "unknown" : address;
-        return new String[]{"email:" + normalizedEmail, "ip:" + normalizedAddress};
+    private String key(String email, String address) {
+        String normalizedEmail = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
+        String normalizedAddress = address == null ? "unknown" : address.strip();
+        return normalizedEmail.length() + ":" + normalizedEmail + ":" + normalizedAddress;
     }
 
     private record State(long windowStarted, int failures, long blockedUntil) {}

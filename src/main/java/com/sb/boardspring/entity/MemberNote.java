@@ -26,6 +26,9 @@ public class MemberNote {
     private Instant updatedAt;
     @Column(nullable = false)
     private boolean shared = false;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "learning_status", nullable = false, length = 20)
+    private LearningStatus learningStatus = LearningStatus.IN_PROGRESS;
 
     protected MemberNote() {}
     public MemberNote(User user, String title, String topic, String body, List<String> tags) {
@@ -46,4 +49,9 @@ public class MemberNote {
     public Instant getUpdatedAt() { return updatedAt; }
     public boolean isShared() { return shared; }
     public void setShared(boolean shared) { this.shared = shared; }
+    public LearningStatus getLearningStatus() { return learningStatus; }
+    public void setLearningStatus(LearningStatus learningStatus) {
+        this.learningStatus = learningStatus;
+        this.updatedAt = Instant.now();
+    }
 }

@@ -86,8 +86,18 @@ public class PostService {
     }
 
     // 전체 출력
-    public Page<PostResponse> getAllPosts(Pageable pageable){
-        Page<Post> posts = postRepository.findAll(pageable);
+    public Page<PostResponse> getAllPosts(Pageable pageable, String searchType, String keyword){
+        String term = keyword == null ? "" : keyword.trim();
+        Page<Post> posts;
+        if (term.isEmpty()) {
+            posts = postRepository.findAll(pageable);
+        } else if ("author".equals(searchType)) {
+            posts = postRepository.findByUser_NameContainingIgnoreCase(term, pageable);
+        } else if ("content".equals(searchType)) {
+            posts = postRepository.findByContentContainingIgnoreCase(term, pageable);
+        } else {
+            throw new IllegalArgumentException("검색 대상은 작성자 이름 또는 본문이어야 합니다.");
+        }
 
         // 목록에는 댓글 수와 반응 수도 함께. 반응 수는 한 쪽의 글 id 로 한 번에 셈
         java.util.Map<Long, Long> reactions = reactionService.countsFor(posts.map(Post::getId).getContent());

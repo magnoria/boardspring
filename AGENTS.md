@@ -46,11 +46,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/wsl/vercel-deploy.ps1
 - Claude: 관리자 🩺 서버 상태 페이지 `/admin/status` (README 14부·28장, 노션 14부).
 - Codex: 관리자 공부 노트 `/admin/study-notes`, 회원 노트 `/api/me/notes`와 공유 노트 `/api/shared-notes`(누구나 읽기), 북마크·내 활동 `/api/me/*`, 프로젝트 소개 업데이트 `/api/project-updates`(누구나), 리프레시 토큰(httpOnly 쿠키 `boardspring_refresh`, `/api/users/refresh`·`/logout`), 로그인 시도 제한(`LoginAttemptLimiter`), `statusLoader.js`.
 - DB: `ddl-auto=update` 라 study_note·refresh 열은 자동 생성됨. member_notes·post_bookmarks 는 `deploy/wsl/sql/2026-12-19_*.sql`. WSL DB 에 모든 표가 있음 (확인함).
-- WSL: Codex 가 12-19 14:21 배포함. 그 뒤 Claude 가 `LoginResponse.getRefreshToken()` 에 `@JsonIgnore` 를 붙임(리프레시 토큰이 응답 본문에 나가지 않게) → **이 수정은 WSL 에 아직 배포 안 됨.**
+- WSL: Codex 가 12-19 14:21 배포함. 그 뒤 Claude 가 `LoginResponse.getRefreshToken()` 에 `@JsonIgnore` 를 붙임(리프레시 토큰이 응답 본문에 나가지 않게) → WSL·Vercel 모두 배포됨.
 
 **남은 일:**
-1. WSL 재배포(위 `@JsonIgnore` 반영) → 로그인 응답에 refreshToken 이 없는지 확인.
-2. Vercel 로그인(`npx vercel@latest login`) 후 `vercel-deploy.ps1`.
+1. (완료 12-19 15:13) WSL 재배포, 로그인 응답에 refreshToken 없음·refresh 200 확인.
+2. (완료 12-19) Vercel 배포, js 해시 일치·/api 200 확인. Vercel CLI 로그인 다시 됨.
 3. Codex 작업(노트·북마크·리프레시 토큰 등)은 README·노션에 아직 없음 → 15부로 적기.
 4. WSL DB 에 Codex 가 남긴 임시 계정 id 53, 55 가 있음 → 사용자 확인 후 정리.
 5. 알려진 약점: 로그인 제한의 IP 는 `getRemoteAddr()` 라 nginx 뒤에서는 모두 127.0.0.1 로 보임. 기존 eslint 오류 3개(PostListPage 등, 이번 변경과 무관).

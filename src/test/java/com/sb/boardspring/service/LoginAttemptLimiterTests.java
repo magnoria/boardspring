@@ -8,25 +8,26 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class LoginAttemptLimiterTests {
     @Test
-    void blocksAccountAndAddressAfterFiveFailuresWithinFifteenSeconds() {
+    void blocksOnlyTheSameAccountAndAddressPair() {
         LoginAttemptLimiter limiter = new LoginAttemptLimiter();
         for (int i = 0; i < 5; i++) limiter.failed("Test@Example.com", "192.0.2.1");
 
         ResponseStatusException blocked = assertThrows(ResponseStatusException.class,
                 () -> limiter.check("test@example.com", "192.0.2.1"));
         assertEquals(429, blocked.getStatusCode().value());
-        assertThrows(ResponseStatusException.class,
-                () -> limiter.check("other@example.com", "192.0.2.1"));
-        assertThrows(ResponseStatusException.class,
-                () -> limiter.check("test@example.com", "192.0.2.2"));
+        limiter.check("other@example.com", "192.0.2.1");
+        limiter.check("test@example.com", "192.0.2.2");
     }
 
     @Test
-    void successfulLoginClearsAccountAndAddressFailures() {
+    void successfulLoginClearsOnlyItsOwnFailures() {
         LoginAttemptLimiter limiter = new LoginAttemptLimiter();
         for (int i = 0; i < 4; i++) limiter.failed("test@example.com", "192.0.2.1");
+        for (int i = 0; i < 5; i++) limiter.failed("other@example.com", "192.0.2.1");
         limiter.succeeded("test@example.com", "192.0.2.1");
         for (int i = 0; i < 4; i++) limiter.failed("test@example.com", "192.0.2.1");
         limiter.check("test@example.com", "192.0.2.1");
+        assertThrows(ResponseStatusException.class,
+                () -> limiter.check("other@example.com", "192.0.2.1"));
     }
 }

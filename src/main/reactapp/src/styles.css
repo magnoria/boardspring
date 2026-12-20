@@ -260,6 +260,56 @@ textarea {
   margin-top: 0;
 }
 
+.post-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.post-search label {
+  color: var(--text-soft);
+  font-weight: 700;
+}
+
+.post-search select,
+.post-search input {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-soft);
+  background: var(--surface);
+}
+
+.post-search input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.post-search button {
+  min-height: 42px;
+  padding: 9px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  color: #050505;
+  background: var(--accent);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.post-search .post-search-clear {
+  color: var(--text-soft);
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.post-search :is(input, select, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .board-table {
   width: 100%;
   border-collapse: collapse;
@@ -560,6 +610,14 @@ textarea {
 .member-notes-grid li small { display: block; color: var(--text-muted); }
 .member-notes-grid textarea { min-height: 260px; }
 .member-notes-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.member-note-primary { min-height: 43px; padding: 10px 18px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,194,168,.14); }
+.member-note-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 39px; padding: 8px 13px; border-radius: 11px; color: var(--text-main); font-size: .84rem; font-weight: 700; cursor: pointer; }
+.member-note-item { width: 100%; text-align: left; padding: .8rem; border: 1px solid var(--border); border-radius: 11px; background: rgba(255,255,255,.025); color: var(--text-main); cursor: pointer; }
+.member-note-item:hover, .member-note-item:focus-visible { border-color: rgba(0,194,168,.45); background: var(--accent-soft); }
+.shared-note-list { list-style: none; padding: 0; display: grid; gap: .65rem; }
+.shared-note-link { display: block; padding: 1rem; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); font-weight: 700; }
+.shared-note-link:hover { border-color: rgba(0,194,168,.45); }
+.shared-note-link span { display: block; margin-top: .4rem; color: var(--text-muted); font-size: .82rem; font-weight: 500; }
 .member-note-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 1.5rem 0; }
 @media (max-width: 700px) { .member-notes-grid { grid-template-columns: 1fr; } }
 
@@ -2323,3 +2381,33 @@ video {
     margin-left: 0;
   }
 }
+
+.member-notes { padding: clamp(16px,3vw,30px); }
+.member-notes-hero { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1rem 1rem 1.5rem; border-bottom:1px solid var(--border); }
+.member-notes-hero h1 { margin:.45rem 0; font-size:clamp(1.8rem,4vw,2.5rem); }
+.member-notes-hero p { margin:0; color:var(--text-muted); }
+.member-notes-grid { grid-template-columns:minmax(220px,.75fr) minmax(0,1.7fr); gap:1.2rem; }
+.member-notes-grid > .member-notes-shelf,.member-notes-grid > .member-notes-paper { padding:1.2rem; border:1px solid var(--border); border-radius:16px; background:rgba(8,15,20,.56); }
+.member-notes-shelf .shared-notes-search { margin:0 0 1rem; }
+.member-note-shelf { display:grid; gap:.65rem; padding:0; margin:0; list-style:none; }
+.member-note-shelf .member-note-item { display:grid; gap:.35rem; text-align:left; padding:.85rem; border-radius:12px; }
+.member-note-shelf .member-note-item strong { color:var(--text-main); overflow-wrap:anywhere; }
+.member-note-shelf-topic { color:#91ead8; font-size:.73rem; font-weight:750; }
+.member-note-shelf .member-note-item small { color:var(--text-muted); }
+.member-notes-paper { background:repeating-linear-gradient(transparent 0 34px,rgba(145,234,216,.045) 35px),rgba(9,17,21,.72)!important; }
+.member-note-editor { display:grid; gap:1rem; }
+.member-note-editor h2 { margin:-.5rem 0 .2rem; font-size:1.55rem; }
+.member-note-editor label { display:grid; gap:.45rem; color:#91ead8; font-size:.82rem; font-weight:750; }
+.member-note-editor input,.member-note-editor textarea { width:100%; border:1px solid var(--border); border-radius:11px; background:rgba(255,255,255,.035); color:var(--text-main); padding:.8rem .9rem; }
+.member-note-editor select,.member-note-status-control select { width:100%; border:1px solid var(--border); border-radius:11px; background:#101b20; color:var(--text-main); padding:.8rem .9rem; }
+.member-note-status-control { display:grid; gap:.45rem; max-width:220px; margin-top:1rem; color:#91ead8; font-size:.82rem; font-weight:750; }
+.member-note-editor select:focus-visible,.member-note-status-control select:focus-visible { outline:2px solid rgba(145,234,216,.5); outline-offset:1px; }
+.member-note-editor textarea { min-height:260px; line-height:1.8; resize:vertical; }
+.member-note-editor input:focus,.member-note-editor textarea:focus { outline:2px solid rgba(145,234,216,.5); outline-offset:1px; }
+.member-note-reading { padding:.8rem; }
+.member-note-reading h2 { margin:1rem 0; font-size:clamp(1.5rem,3vw,2rem); }
+.member-note-reading .member-note-body { min-height:180px; line-height:2.1; padding:1rem 0; }
+@media(max-width:800px){.member-notes-grid{grid-template-columns:1fr}.member-notes-hero{align-items:flex-start;flex-direction:column}}
+.member-note-save { min-width: 142px; min-height: 46px; gap: .55rem; border: 1px solid rgba(145,234,216,.5); border-radius: 13px; background: linear-gradient(135deg,#167d70,#20b69c); color: #f2fffc; box-shadow: 0 8px 24px rgba(0,194,168,.2), inset 0 1px rgba(255,255,255,.16); font-weight: 800; letter-spacing: .01em; transition: transform .18s, box-shadow .18s, filter .18s; } .member-note-save span { font-size: 1rem; } .member-note-save:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 12px 28px rgba(0,194,168,.3); } .member-note-save:active:not(:disabled) { transform: translateY(0); } .member-note-save:disabled { opacity: .65; cursor: wait; box-shadow: none; } .member-note-save:focus-visible { outline: 2px solid #91ead8; outline-offset: 3px; } @media(prefers-reduced-motion:reduce){.member-note-save{transition:none}}
+.member-note-new { min-width: 158px; } .member-note-new span { font-size: 1.1rem; } @media(max-width:800px){.member-note-new{width:100%}}
+.member-note-draft-hint { margin: 0; padding: .7rem .85rem; border: 1px solid rgba(145,234,216,.22); border-radius: 10px; background: rgba(0,194,168,.07); color: var(--text-muted); font-size: .8rem; }

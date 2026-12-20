@@ -34,10 +34,12 @@ public class PostController {
     @GetMapping
     public ResponseEntity<Page<PostResponse>> getAllPosts(
             @PageableDefault(size = 10, sort = "id" , direction = Sort.Direction.DESC)
-            Pageable pageable
+            Pageable pageable,
+            @RequestParam(defaultValue = "author") String searchType,
+            @RequestParam(defaultValue = "") String keyword
     ){
 
-        return ResponseEntity.ok(postService.getAllPosts(pageable));
+        return ResponseEntity.ok(postService.getAllPosts(pageable, searchType, keyword));
     }
 
     // 개별 출력
