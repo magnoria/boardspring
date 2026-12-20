@@ -112,7 +112,7 @@ function AboutPage() {
                 <div className="about-cta">
                     {!loggedIn && <DemoLoginButton />}
                     <Link to="/" className="action-button secondary-button">📋 게시판 보기</Link>
-                    <a href="https://github.com/magnoria/boardspring" target="_blank" rel="noopener noreferrer"
+                    <a href="https://github.com/magnoria/boardspring/tree/feature/wsl-server-portfolio" target="_blank" rel="noopener noreferrer"
                        className="action-button secondary-button">GitHub ↗</a>
                 </div>
                 {!loggedIn && (
