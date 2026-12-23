@@ -22,13 +22,16 @@ public class CommentService {
     private final PostRepository postRepository;
     private final UserRepository userRepository;
     private final ActivityLogService activityLog;
+    private final NotificationService notificationService;
 
     public CommentService(CommentRepository commentRepository, PostRepository postRepository,
-                          UserRepository userRepository, ActivityLogService activityLog) {
+                          UserRepository userRepository, ActivityLogService activityLog,
+                          NotificationService notificationService) {
         this.commentRepository = commentRepository;
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.activityLog = activityLog;
+        this.notificationService = notificationService;
     }
 
     // 누구나 (SecurityConfig: GET /api/posts/** permitAll)
@@ -45,6 +48,7 @@ public class CommentService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("해당 사용자를 찾을 수 없습니다."));
         Comment saved = commentRepository.save(new Comment(post, user, content));
+        notificationService.postComment(post, saved.getId(), user);
         activityLog.record(ActivityLogService.USER, "COMMENT_CREATE", userId, "COMMENT", saved.getId(),
                 "글 #" + postId + " 에 댓글: " + content);
         return CommentResponse.from(saved);

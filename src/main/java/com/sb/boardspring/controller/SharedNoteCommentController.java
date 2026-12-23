@@ -5,6 +5,7 @@ import com.sb.boardspring.entity.MemberNoteComment;
 import com.sb.boardspring.repository.MemberNoteCommentRepository;
 import com.sb.boardspring.repository.MemberNoteRepository;
 import com.sb.boardspring.repository.UserRepository;
+import com.sb.boardspring.service.NotificationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -27,6 +28,7 @@ public class SharedNoteCommentController {
     private final MemberNoteRepository notes;
     private final MemberNoteCommentRepository comments;
     private final UserRepository users;
+    private final NotificationService notifications;
 
     public record Draft(@NotBlank @Size(max = 1000) String content) {}
     public record Detail(Long id, Long authorId, String author, String content, Instant createdAt) {
@@ -48,7 +50,9 @@ public class SharedNoteCommentController {
                                          @AuthenticationPrincipal Long userId) {
         MemberNote note = sharedNote(noteId);
         if (userId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        MemberNoteComment saved = comments.save(new MemberNoteComment(note, users.getReferenceById(userId), draft.content()));
+        var actor = users.getReferenceById(userId);
+        MemberNoteComment saved = comments.save(new MemberNoteComment(note, actor, draft.content()));
+        notifications.sharedNoteComment(note, saved.getId(), actor);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(Detail.from(saved));
     }
 
