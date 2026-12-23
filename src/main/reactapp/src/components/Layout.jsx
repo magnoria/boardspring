@@ -99,6 +99,9 @@ function Layout({ children }){
             {token && <NavLink to="/me/notes" className={linkClass}>📒 나의 학습노트</NavLink>}
             {token && <NavLink to="/me/bookmarks" className={linkClass}>🔖 북마크</NavLink>}
 
+            <p className="side-title">도구</p>
+            <NavLink to="/ocr" className={linkClass}>🔎 사진 글자 추출</NavLink>
+
             {token && <p className="side-title">입실 확인</p>}
             {token && <NavLink to="/me/activity" className={linkClass}>📊 내 활동</NavLink>}
 

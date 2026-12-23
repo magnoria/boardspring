@@ -23,6 +23,7 @@ import SharedNotesPage from './pages/SharedNotesPage'
 import MeetupsPage from './pages/MeetupsPage'
 import MeetupFormPage from './pages/MeetupFormPage'
 import MeetupDetailPage from './pages/MeetupDetailPage'
+import OcrPage from './pages/OcrPage'
 
 
 function App(){
@@ -54,6 +55,7 @@ function App(){
         <Route path="/meetups/new" element={<MeetupFormPage key="new" />} />
         <Route path="/meetups/:id" element={<MeetupDetailPage />} />
         <Route path="/meetups/:id/edit" element={<MeetupFormPage key="edit" />} />
+        <Route path="/ocr" element={<OcrPage />} />
         <Route path="/about" element={<AboutPage />} />
       </Routes>
     </Laout>
