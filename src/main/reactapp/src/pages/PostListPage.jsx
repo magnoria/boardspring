@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
 import PopularPosts from '../components/PopularPosts'
+import { shortDate } from '../utils/post'
 
 
 
@@ -102,6 +103,8 @@ function PostListPage() {
             <th className="col-no">번호</th>
             <th>제목</th>
             <th className="col-writer">작성자</th>
+            <th className="col-day">날짜</th>
+            <th className="col-views">조회</th>
           </tr>
         </thead>
 
@@ -114,13 +117,15 @@ function PostListPage() {
                 <Link to={`/notices/${n.id}`}>📌 {n.title}</Link>
               </td>
               <td className="cell-writer">{n.authorName}</td>
+              <td className="cell-day">{shortDate(n.createdAt)}</td>
+              <td className="cell-views" />
             </tr>
           ))}
 
           {/* 게시글*/}
           {posts.length === 0 ? (
             <tr>
-              <td colSpan="3" className="empty">
+              <td colSpan="5" className="empty">
                 {search.term ? '검색 결과가 없습니다.' : '게시글이 없습니다.'}
               </td>
             </tr>
@@ -134,6 +139,8 @@ function PostListPage() {
                   {post.reactionCount > 0 && <span className="reaction-badge" title="반응">❤️{post.reactionCount}</span>}
                 </td>
                 <td className='title-cell cell-writer'>{post.userName}</td>
+                <td className="cell-day">{shortDate(post.createdAt)}</td>
+                <td className="cell-views">{post.viewCount.toLocaleString()}</td>
               </tr>
             ))
           )}

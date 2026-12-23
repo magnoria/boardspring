@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
 import { learningStatusLabel } from './learningStatus'
 import './SharedNotesPage.css'
@@ -102,13 +102,14 @@ function SharedNoteSaveButton({ noteId }) {
 function SharedNoteComments({ noteId }) {
   const [comments, setComments] = useState(null)
   const [content, setContent] = useState('')
+  const { key: visit } = useLocation()   // 보고 있는 노트의 댓글 알림을 누르면 새로 읽는다
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const userId = Number(localStorage.getItem('userId'))
   const loggedIn = !!localStorage.getItem('token')
   const admin = localStorage.getItem('role') === 'ADMIN'
   const endpoint = `/api/shared-notes/${noteId}/comments`
-  useEffect(() => { apiFetch(endpoint).then(setComments).catch(e => setError(e.message)) }, [endpoint])
+  useEffect(() => { apiFetch(endpoint).then(setComments).catch(e => setError(e.message)) }, [endpoint, visit])
 
   const submit = async event => {
     event.preventDefault()

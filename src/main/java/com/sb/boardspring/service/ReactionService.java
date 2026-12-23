@@ -108,14 +108,15 @@ public class ReactionService {
             return List.of();
         }
         List<Long> ids = rows.stream().map(r -> (Long) r[0]).toList();
-        Map<Long, Post> posts = postRepository.findAllById(ids).stream()
+        Map<Long, Post> posts = postRepository.findByIdIn(ids).stream()
                 .collect(Collectors.toMap(Post::getId, Function.identity()));
+        Map<Long, Long> comments = commentCountsFor(ids);
         List<PopularPostResponse> result = new ArrayList<>();
         for (Object[] r : rows) {
             Post p = posts.get((Long) r[0]);
             if (p == null) continue;
             result.add(new PopularPostResponse(p.getId(), p.getTitle(), p.getUser().getName(),
-                    (Long) r[1], commentRepository.countByPostId(p.getId())));
+                    (Long) r[1], comments.getOrDefault(p.getId(), 0L)));
         }
         return result;
     }
@@ -123,11 +124,18 @@ public class ReactionService {
     // 목록용: 글 id 들의 반응 수
     @Transactional(readOnly = true)
     public Map<Long, Long> countsFor(Collection<Long> postIds) {
-        if (postIds.isEmpty()) {
-            return Map.of();
-        }
+        return postIds.isEmpty() ? Map.of() : toMap(reactionRepository.countByPostIds(postIds));
+    }
+
+    // 목록용: 글 id 들의 댓글 수
+    @Transactional(readOnly = true)
+    public Map<Long, Long> commentCountsFor(Collection<Long> postIds) {
+        return postIds.isEmpty() ? Map.of() : toMap(commentRepository.countByPostIds(postIds));
+    }
+
+    private static Map<Long, Long> toMap(List<Object[]> rows) {
         Map<Long, Long> map = new HashMap<>();
-        for (Object[] row : reactionRepository.countByPostIds(postIds)) {
+        for (Object[] row : rows) {
             map.put((Long) row[0], (Long) row[1]);
         }
         return map;

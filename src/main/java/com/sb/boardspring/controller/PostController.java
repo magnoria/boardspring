@@ -49,6 +49,12 @@ public class PostController {
         return ResponseEntity.status(HttpStatus.OK).body(response);
     }
 
+    // 조회수 올리기 (로그인하지 않아도 됨)
+    @PostMapping("/{postId}/views")
+    public java.util.Map<String, Long> addView(@PathVariable Long postId){
+        return java.util.Map.of("viewCount", postService.addView(postId));
+    }
+
     //수정
     @PutMapping("/{postId}")
     public ResponseEntity<PostResponse> updatePost(@PathVariable Long postId, @RequestBody PostRequest request, @RequestHeader("Authorization") String authorizationHeader){

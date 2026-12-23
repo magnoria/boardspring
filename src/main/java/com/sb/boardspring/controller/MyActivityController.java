@@ -35,7 +35,7 @@ public class MyActivityController {
         requireUser(userId);
         return new Activity(
                 posts.findByUserIdOrderByIdDesc(userId).stream().map(p -> new PostItem(p.getId(), p.getTitle())).toList(),
-                comments.findByUserIdOrderByCreatedAtDesc(userId).stream().map(c -> new CommentItem(c.getId(), c.getPost().getId(), c.getPost().getTitle(), c.getContent(), c.getCreatedAt())).toList(),
+                comments.findByUserIdAndDeletedFalseOrderByCreatedAtDesc(userId).stream().map(c -> new CommentItem(c.getId(), c.getPost().getId(), c.getPost().getTitle(), c.getContent(), c.getCreatedAt())).toList(),
                 reactions.findByUserIdOrderByCreatedAtDesc(userId).stream().map(r -> new ReactionItem(r.getPost().getId(), r.getPost().getTitle(), r.getType().name(), r.getCreatedAt())).toList());
     }
 

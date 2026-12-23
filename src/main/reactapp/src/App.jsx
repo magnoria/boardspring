@@ -15,10 +15,14 @@ import AdminActivityPage from './pages/AdminActivityPage';
 import AdminStatusPage from './pages/AdminStatusPage';
 import AboutPage from './pages/AboutPage'
 import StudyNotesPage from './pages/StudyNotesPage'
+import PasswordPage from './pages/PasswordPage'
 import MyActivityPage from './pages/MyActivityPage'
 import BookmarksPage from './pages/BookmarksPage'
 import MemberNotesPage from './pages/MemberNotesPage'
 import SharedNotesPage from './pages/SharedNotesPage'
+import MeetupsPage from './pages/MeetupsPage'
+import MeetupFormPage from './pages/MeetupFormPage'
+import MeetupDetailPage from './pages/MeetupDetailPage'
 
 
 function App(){
@@ -41,10 +45,15 @@ function App(){
         <Route path="/admin/status" element={<AdminStatusPage />} />
         <Route path="/admin/study-notes" element={<StudyNotesPage />} />
         <Route path="/me/activity" element={<MyActivityPage />} />
+        <Route path="/me/password" element={<PasswordPage />} />
         <Route path="/me/bookmarks" element={<BookmarksPage />} />
         <Route path="/me/notes" element={<MemberNotesPage />} />
         <Route path="/shared-notes" element={<SharedNotesPage />} />
         <Route path="/shared-notes/:id" element={<SharedNotesPage />} />
+        <Route path="/meetups" element={<MeetupsPage />} />
+        <Route path="/meetups/new" element={<MeetupFormPage key="new" />} />
+        <Route path="/meetups/:id" element={<MeetupDetailPage />} />
+        <Route path="/meetups/:id/edit" element={<MeetupFormPage key="edit" />} />
         <Route path="/about" element={<AboutPage />} />
       </Routes>
     </Laout>

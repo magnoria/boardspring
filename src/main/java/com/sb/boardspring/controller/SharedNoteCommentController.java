@@ -66,6 +66,7 @@ public class SharedNoteCommentController {
         if (!comment.getAuthor().getId().equals(userId) && !admin)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "본인 댓글만 삭제할 수 있습니다.");
         comments.delete(comment);
+        notifications.sharedNoteCommentDeleted(commentId);
         return ResponseEntity.noContent().build();
     }
 

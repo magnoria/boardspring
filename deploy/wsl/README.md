@@ -1549,3 +1549,47 @@ npx vercel@latest login
 - **확인:** 서버 시험 15개, 화면 시험 19개, 변경 파일 ESLint 통과. 임시 계정으로 로그인 → 로그아웃 204 → 쿠키 삭제·DB 해시 삭제 → 옛 쿠키 갱신 401을 확인하고 계정을 지웠다. WSL 사이트에서 실패 안내와 다시 시도 버튼도 확인했다. WSL 백업 `/home/magnoria/deploy-20261223_200734`.
 - **배포 상태:** WSL과 Vercel 모두 최종본이다(같은 js `index-DKwhYxQs.js`). 배포 뒤 확인에서, 서버가 즉시 실패하면 로그인 화면이 안내를 놓치는 결함을 찾아 `useSyncExternalStore`로 고치고 다시 배포했다.
 - 변경 파일: `UserController.java`, `RefreshTokenService.java`, `UserRepository.java`, `SecurityConfig.java`, `LogoutFlowTests.java`, `auth.js`, `Layout.jsx`, `LoginPage.jsx`, `DemoLoginButton.jsx`, `auth.test.js`.
+
+### 54. 회원 일정과 지난 기록 (2026-12-23)
+
+- **무엇을:** 회원끼리 날짜·시간·장소·사진을 정해 일정을 올리고, 날짜가 지나면 "지난 기록"이 되는 `/meetups` 화면을 만들었다. 메뉴는 로그인하면 보이는 "📅 일정과 기록"이다.
+- **누가 보나:** 승인된 회원 모두. 체험 계정은 누구나 들어올 수 있으므로 목록·상세·사진·쓰기를 서버(`MeetupService.member()`)에서 403으로 막는다.
+- **일정:** 만든 사람이 날짜·시간·장소를 정하고 다른 회원은 참석/불참을 누른다. 만든 사람은 항상 참석이다.
+- **기록:** 한국 시간으로 정한 날의 다음 날 0시부터 기록이다. 따로 저장하거나 예약 작업을 돌리지 않고 조회할 때 날짜로 계산하므로, 서버가 꺼져 있던 날이 있어도 틀리지 않는다. 기록이 되면 일정 내용과 참석 여부는 잠긴다. 삭제는 만든 사람과 관리자가 언제든 할 수 있다.
+- **사진·후기:** 사진은 만든 사람이 언제든, 참석한 회원은 모임이 시작된 뒤부터 올린다. 한 줄 후기는 참석한 회원이 하나씩 남긴다. 사진은 일정마다 30장, 한 장 8MB까지다. 브라우저가 긴 변 1920px JPEG로 줄여 올리므로 사진 속 GPS 정보도 빠진다. 서버는 파일 이름이 아니라 내용의 첫 바이트로 JPG·PNG·WebP만 받는다.
+- **저장 위치:** `/var/lib/boardspring/files/meetups`. 기존 매일 파일 백업에 함께 들어간다. DB 작업이 취소되면 파일도 지우고, 삭제는 DB가 확정된 뒤 파일을 지운다. nginx·systemd 설정은 바꾸지 않았다.
+- **DB:** `meetups`, `meetup_attendances`, `meetup_photos`, `meetup_reviews` (`deploy/wsl/sql/2026-12-23_meetups.sql`).
+- **API:** `GET/POST /api/meetups`(`past`, `month=YYYY-MM`, `page`), `GET/PUT/DELETE /api/meetups/{id}`, `PUT .../attendance`, `POST .../photos`, `GET/DELETE .../photos/{photoId}`, `PUT .../review`, `DELETE .../reviews/{userId}`.
+- **확인:** 서버 시험 25개, 화면 시험 23개, ESLint 통과. Vercel 주소에서 임시 계정 3개로 만들기·참석·사진·체험 계정 차단·기록 전환·삭제 19개 항목을 확인했다. WSL 사이트에서 데스크톱과 휴대폰 크기 화면을 확인했다. 임시 계정·일정·사진은 모두 지웠다. WSL 백업 `/home/magnoria/deploy-20261223_202453`, 배포 전 DB 백업 `boardspring_20261223_2023.dump`.
+- **시간 고르기 개선 (같은 날):** 시계 입력칸 대신 `TimePicker.jsx`로 바꿨다. 자주 쓰는 시간 6개는 버튼 한 번으로, 나머지는 오전/오후·시·분(5분 단위) 목록으로 고른다. 처음 값은 오후 6시다. 화면 시험 24개 통과, Vercel 화면에서 보내는 값을 확인했다. WSL 백업 `/home/magnoria/deploy-20261223_203049`.
+- **남은 점:** 새 일정 알림은 55장에서 추가했다. 누가 참석을 눌렀는지는 알리지 않는다. 브라우저가 열지 못하는 사진(크롬의 HEIC 등)은 안내만 하고 올리지 않는다.
+- 새 파일: `Meetup*.java`(entity·repository·service·controller), `MeetupPhotoStorage.java`, `ClockConfig.java`, `MeetupFlowTests.java`, `MeetupsPage.jsx`, `MeetupFormPage.jsx`, `MeetupDetailPage.jsx`, `MeetupPhoto.jsx`, `api/meetups.js`, `utils/meetup.js`, `meetups.css`, `meetup.test.js`. 고친 파일: `App.jsx`, `Layout.jsx`, `AdminActivityPage.jsx`.
+
+### 55. 알림 종, 비밀번호 변경, 글 입력 검사, 글 목록 속도 (2026-12-23)
+
+- **알림 종:** 메뉴 위쪽 🔔에 읽지 않은 수가 보이고, 누르면 최근 알림이 열린다(`NotificationBell.jsx`). 화면을 옮길 때, 탭으로 돌아올 때, 1분마다 수를 다시 확인한다. 알림을 누르면 읽음 처리하고 그 글·노트·일정으로 간다.
+- **알림 종류:** 내 글·공유 노트의 댓글, 새 일정(체험 계정을 뺀 승인 회원), 일정의 날짜·시간·장소 변경(답한 회원), 일정 취소(참석 회원), 하루 전 알림(참석 회원). 하루 전 알림은 `MeetupReminderJob`이 매시 5분에 아직 못 받은 사람에게만 남긴다. 댓글이나 글, 일정이 지워지면 갈 곳 없는 알림도 지운다.
+- **DB:** `deploy/wsl/sql/2026-12-23_notification_bell.sql`. `detail` 열을 더하고, 중복 방지 기준을 `(type, source_id)`에서 `(type, source_id, recipient_id)`로 바꿨다. 로컬 DB에 예전 `notifications` 표가 있으면 옛 제약은 자동으로 사라지지 않으므로 표를 지우고 다시 켠다.
+- **비밀번호 변경:** `/me/password`, `PUT /api/users/password`. 지금 비밀번호를 확인하고 새 비밀번호는 8자 이상, 72바이트 이하만 받는다. 갱신 토큰을 새로 발급하므로 다른 기기의 로그인은 최대 1시간 안에 풀린다. 5번 틀리면 15초 막는다. 체험 계정은 서버가 403으로 막고, 화면에서도 메뉴와 입력칸을 숨긴다.
+- **글 입력 검사:** 서버가 빈 제목·내용, 200자를 넘는 제목, 20,000자를 넘는 내용을 400으로 막는다.
+- **글 목록 속도:** 글마다 따로 하던 댓글 수와 작성자 조회를 한 번으로 묶었다. 작성자가 모두 다른 글 10개 기준으로 목록은 조회 23번 → 4번, 인기글은 22번 → 3번이다. `PostListQueryTests`가 횟수를 계속 확인한다.
+- **검토에서 찾아 고친 것:** 비밀번호를 바꾸는 순간 옛 비밀번호 로그인이 겹치면 옛 값으로 되돌아가던 문제(`issueForLogin`, `@DynamicUpdate`), 비밀번호 변경과 로그아웃·토큰 갱신이 겹치는 문제, 보고 있는 화면의 알림을 눌러도 새로 읽지 않던 문제, 다른 글로 옮길 때 쓰던 댓글이 따라가던 문제.
+- **확인:** 서버 시험 38개, 화면 시험 29개 통과. Vercel 주소에서 임시 계정으로 15개 항목을 확인했고, WSL 사이트에서 PC·휴대폰·중간 크기 화면을 확인했다. WSL 백업 `/home/magnoria/deploy-20261223_204308`, `deploy-20261223_204454`. SQL 전 DB 백업 `boardspring_20261223_2042.dump`.
+
+### 56. 화면 꾸미기: 밤하늘 (2026-12-23)
+
+- **무엇을:** 배경에 천천히 흐르는 오로라와 별, 배너에 별똥별과 둥실거리는 여우, 카드에 빛나는 테두리, 버튼과 지금 메뉴에 보라~분홍 색을 넣었다. 인기글 1~3위는 금·은·동으로 표시한다.
+- **어디에:** 새 규칙은 모두 `src/main/reactapp/src/glam.css`에 있고 `main.jsx`가 맨 마지막에 읽는다. 그 import 한 줄을 지우고 다시 배포하면 예전 모습으로 돌아간다.
+- **지킨 것:** 큰 움직임은 `transform`·`opacity`·`translate`만 써서 가볍게 했다(사이트 이름의 색 흐름만 예외). 기기에서 "움직임 줄이기"를 켠 사람에게는 움직임을 끈다. 글자가 별과 겹치지 않도록 글이 있는 카드는 비치지 않는 배경으로 바꿨다.
+- **확인:** 화면 시험 29개 통과. PC와 휴대폰(375px) 크기에서 목록, 글 상세, 글쓰기, 일정 만들기, 학습노트, 내 활동, 소개, 로그인 화면을 확인했다.
+
+### 57. 일정 달력, 글 임시저장, 답글, 날짜와 조회수 (2026-12-23)
+
+- **일정 달력:** `/meetups`에 달력 탭을 더했다(`MeetupCalendar.jsx`, `GET /api/meetups/calendar?month=2026-12`). 날짜를 누르면 그날 일정이 아래에 나오고, 오늘 이후면 그 날짜로 새 일정을 만들 수 있다. 휴대폰에서는 제목 대신 점으로 표시한다.
+- **글 임시저장:** 새 글과 글 수정은 쓰는 동안 브라우저(`localStorage`)에 저장한다(`postDraft.js`). 회원과 글마다 따로 두고, 등록하면 지운다. 다른 기기에서는 보이지 않는다. 공지에는 적용하지 않았다.
+- **답글:** 답글에 다시 답해도 한 단계로 모으고, 이때는 "@이름"을 미리 넣는다. 답글이 달린 댓글을 지우면 "삭제된 댓글입니다."로 남고, 마지막 답글까지 지우면 함께 사라진다. 답글을 받은 사람에게 `COMMENT_REPLY` 알림이 간다. 공유 학습노트의 댓글에는 아직 답글이 없다.
+- **날짜와 조회수:** 글 목록과 글 상세에 보인다. 오늘 쓴 글은 시간으로 표시한다. 조회수는 `POST /api/posts/{id}/views`가 올리며, 화면이 브라우저마다 글 하나에 하루 한 번만 부른다. 로그인하지 않은 사람도 센다. 예전 글의 날짜는 활동 기록에서 채웠고 조회수는 0부터 시작한다.
+- **DB:** `deploy/wsl/sql/2026-12-23_replies_views.sql`. 배포한 뒤 한 번 더 실행해, 배포하는 동안 옛 서버로 쓴 글의 날짜까지 채운다.
+- **검토에서 찾아 고친 것:** 삭제와 수정이 겹치면 지운 댓글이 되살아나던 문제, 달력에서 넘긴 달이 일정 목록까지 좁히던 문제, 북마크 오류가 나면 쓰던 댓글이 사라지던 문제, 다른 탭에서 임시저장을 지웠는데 나갈 때 묻지 않던 문제, 답글 오류가 화면 밖에 나오던 문제, "@이름" 앞에 커서가 놓이던 문제.
+- **확인:** 서버 시험 46개, 화면 시험 34개 통과. Vercel 주소에서 임시 계정으로 17개 항목을 확인했고, WSL 사이트에서 PC와 휴대폰(375px) 크기 화면을 확인했다. 55장의 하루 전 알림도 21:05에 실제로 만들어지는 것을 확인했다. WSL 백업 `/home/magnoria/deploy-20261223_210750`, `deploy-20261223_210943`. SQL 전 DB 백업 `boardspring_20261223_2105.dump`.
+- 새 파일: `MeetupCalendar.jsx`, `utils/post.js`, `utils/postDraft.js`, `post.test.js`, `ReplyAndViewTests.java`. 고친 파일: `Comment*.java`, `Post*.java`, `NotificationService.java`, `MeetupService.java`, `CommentSection.jsx`, `PostEditor.jsx`, `PostListPage.jsx`, `PostDetailPage.jsx`, `MeetupsPage.jsx`, `MeetupFormPage.jsx`.

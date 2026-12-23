@@ -10,10 +10,13 @@ const ACTIONS = {
         LOGIN: '로그인',
         LOGIN_FAIL: '로그인 실패',
         DEMO_LOGIN: '체험 로그인',
+        PASSWORD_CHANGE: '비밀번호 변경',
         POST_CREATE: '글 작성',
         POST_UPDATE: '글 수정',
         POST_DELETE: '글 삭제',
         COMMENT_CREATE: '댓글 작성',
+        MEETUP_CREATE: '일정 만들기',
+        MEETUP_DELETE: '일정 삭제',
         COMMENT_UPDATE: '댓글 수정',
         COMMENT_DELETE: '댓글 삭제',
     },
@@ -25,6 +28,7 @@ const ACTIONS = {
         NOTICE_DELETE: '공지 삭제',
         POST_DELETE: '남의 글 삭제',
         COMMENT_DELETE: '남의 댓글 삭제',
+        MEETUP_DELETE: '남의 일정 삭제',
         FILE_UPLOAD: '파일 올리기',
         FILE_DOWNLOAD: '파일 받기',
         FILE_DELETE: '파일 삭제',
@@ -43,6 +47,7 @@ function TargetLink({ log }) {
     if (!log.targetType) return '-'
     const label = `${log.targetType} #${log.targetId}`
     if (log.targetType === 'POST') return <Link to={`/posts/${log.targetId}`}>{label}</Link>
+    if (log.targetType === 'MEETUP') return <Link to={`/meetups/${log.targetId}`}>{label}</Link>
     if (log.targetType === 'NOTICE') return <Link to={`/notices/${log.targetId}`}>{label}</Link>
     return label
 }

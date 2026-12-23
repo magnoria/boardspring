@@ -2494,3 +2494,48 @@ video {
   .member-note-reading-actions .member-note-action { transition: none; }
   .member-note-reading-actions .member-note-action:hover { transform: none; }
 }
+
+/* =============================================================
+   글 목록의 날짜·조회, 글 상세의 작성 정보, 임시저장 안내, 답글
+   ============================================================= */
+.col-day { width: 110px; }
+.col-views { width: 80px; }
+.cell-day, .cell-views { color: var(--text-muted); font-size: 0.9rem; white-space: nowrap; }
+
+@media (max-width: 768px) {
+  /* 제목 아래 한 줄에: 번호 · 작성자 · 날짜 · 조회 */
+  .post-table tr { display: flex; flex-wrap: wrap; column-gap: 6px; }
+  .post-table td.title-cell:not(.cell-writer), .post-table td.empty { flex: 0 0 100%; }
+  .post-table td.title-cell:not(.cell-writer) { order: -1; }
+  .post-table td.cell-day, .post-table td.cell-views { width: auto; font-size: 0.85rem; }
+  .post-table td.cell-day::before { content: "· "; }
+  .post-table td.cell-views::before { content: "· 조회 "; }
+  .post-table td.cell-views:empty { display: none; }
+}
+
+.post-meta { margin: -8px 0 18px; color: var(--text-muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+
+.editor-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 0.92rem;
+}
+.editor-draft .link-button { min-height: 32px; color: var(--text-main); text-decoration: underline; }
+
+.comment-replies {
+  margin: 12px 0 0;
+  padding: 0 0 0 18px;
+  border-left: 2px solid var(--border-hover);
+  list-style: none;
+}
+.comment-replies li + li { margin-top: 14px; }
+.comment-deleted { margin: 0; color: var(--text-muted); font-style: italic; }
+.comment-reply-form { margin: 12px 0 0 18px; }

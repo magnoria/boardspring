@@ -20,6 +20,9 @@ import java.util.List;
 @Service
 public class PostService {
 
+    public static final int MAX_TITLE = 200;
+    public static final int MAX_CONTENT = 20_000;
+
     private final PostRepository postRepository;
     private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
@@ -28,11 +31,13 @@ public class PostService {
     private final PostReactionRepository reactionRepository;
     private final ReactionService reactionService;
     private final com.sb.boardspring.repository.PostBookmarkRepository bookmarkRepository;
+    private final NotificationService notifications;
 
     public PostService(PostRepository postRepository, UserRepository userRepository, JwtUtil jwtUtil,
                        CommentRepository commentRepository, ActivityLogService activityLog,
                        PostReactionRepository reactionRepository, ReactionService reactionService,
-                       com.sb.boardspring.repository.PostBookmarkRepository bookmarkRepository){
+                       com.sb.boardspring.repository.PostBookmarkRepository bookmarkRepository,
+                       NotificationService notifications){
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.jwtUtil = jwtUtil;
@@ -41,6 +46,7 @@ public class PostService {
         this.reactionRepository = reactionRepository;
         this.reactionService = reactionService;
         this.bookmarkRepository = bookmarkRepository;
+        this.notifications = notifications;
     }
 
     //  토큰 확인
@@ -51,6 +57,21 @@ public class PostService {
 
         String token = authorizationHeader.substring(7);
         return jwtUtil.getUserId(token);
+    }
+
+    // 화면에서도 확인하지만, API 를 직접 부르면 건너뛸 수 있으므로 서버에서 막는다
+    private static String validTitle(PostRequest request) {
+        String title = request.getTitle() == null ? "" : request.getTitle().strip();
+        if (title.isEmpty()) throw new IllegalArgumentException("제목을 입력하세요.");
+        if (title.length() > MAX_TITLE) throw new IllegalArgumentException("제목은 " + MAX_TITLE + "자 이하로 입력하세요.");
+        return title;
+    }
+
+    private static String validContent(PostRequest request) {
+        String content = request.getContent();
+        if (content == null || content.isBlank()) throw new IllegalArgumentException("내용을 입력하세요.");
+        if (content.length() > MAX_CONTENT) throw new IllegalArgumentException("내용은 " + MAX_CONTENT + "자 이하로 입력하세요.");
+        return content;
     }
 
     // 글 수정 삭제 확인 함수
@@ -74,8 +95,8 @@ public class PostService {
                 .orElseThrow(() -> new IllegalArgumentException("해당 사용자를 찾을 수 없습니다."));
 
         Post post = new Post(
-                request.getTitle(),
-                request.getContent(),
+                validTitle(request),
+                validContent(request),
                 user
         );
 
@@ -99,9 +120,11 @@ public class PostService {
             throw new IllegalArgumentException("검색 대상은 작성자 이름 또는 본문이어야 합니다.");
         }
 
-        // 목록에는 댓글 수와 반응 수도 함께. 반응 수는 한 쪽의 글 id 로 한 번에 셈
-        java.util.Map<Long, Long> reactions = reactionService.countsFor(posts.map(Post::getId).getContent());
-        return posts.map(p -> PostResponse.from(p, commentRepository.countByPostId(p.getId()),
+        // 목록에는 댓글 수와 반응 수도 함께. 둘 다 한 쪽의 글 id 로 한 번에 셈
+        List<Long> ids = posts.map(Post::getId).getContent();
+        java.util.Map<Long, Long> reactions = reactionService.countsFor(ids);
+        java.util.Map<Long, Long> comments = reactionService.commentCountsFor(ids);
+        return posts.map(p -> PostResponse.from(p, comments.getOrDefault(p.getId(), 0L),
                 reactions.getOrDefault(p.getId(), 0L)));
     }
 
@@ -113,6 +136,15 @@ public class PostService {
         return PostResponse.from(post);
     }
 
+    // 조회수 1 올리기. 같은 브라우저가 하루에 한 번만 부르도록 화면에서 거른다 (utils/post.js)
+    @Transactional
+    public long addView(Long postId){
+        if (postRepository.addView(postId) == 0) {
+            throw new IllegalArgumentException("해당 게시글이 존재하지 않습니다.");
+        }
+        return postRepository.viewCountOf(postId);
+    }
+
     // 수정
     public PostResponse udatePost(Long postId, PostRequest request, String authorizationHeader){
         Long userId = extractUserIdFromHeader(authorizationHeader);
@@ -122,8 +154,11 @@ public class PostService {
 
         validateOwner(post, userId);
 
-        post.setTitle(request.getTitle());
-        post.setContent(request.getContent());
+        // 둘 다 확인한 뒤에 바꾼다
+        String title = validTitle(request);
+        String content = validContent(request);
+        post.setTitle(title);
+        post.setContent(content);
 
         Post updatePost = postRepository.save(post);
         activityLog.record(ActivityLogService.USER, "POST_UPDATE", userId, "POST", postId, updatePost.getTitle());
@@ -146,9 +181,11 @@ public class PostService {
 
         boolean mine = post.getUser().getId().equals(userId);
         String detail = post.getTitle() + (mine ? "" : " (작성자 " + post.getUser().getName() + ")");
+        commentRepository.deleteRepliesByPostId(postId);
         commentRepository.deleteByPostId(postId);
         reactionRepository.deleteByPostId(postId);
         bookmarkRepository.deleteByPostId(postId);
+        notifications.postDeleted(postId);
         postRepository.delete(post);
         postRepository.flush();
         // 남의 글을 관리자가 지우면 "관리자 활동"

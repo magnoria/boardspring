@@ -2,10 +2,14 @@ package com.sb.boardspring.entity;
 
 import jakarta.persistence.*;
 
+import org.hibernate.annotations.DynamicUpdate;
+
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+// 바뀐 열만 저장한다 → 토큰 저장·승인 처리가 그사이 바뀐 비밀번호를 옛 값으로 덮어쓰지 않게
+@DynamicUpdate
 @Entity
 @Table(name="users")
 public class User {

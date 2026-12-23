@@ -7,12 +7,15 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "notifications",
-        uniqueConstraints = @UniqueConstraint(name = "uk_notifications_type_source", columnNames = {"type", "source_id"}),
+        uniqueConstraints = @UniqueConstraint(name = "uk_notifications_type_source_recipient",
+                columnNames = {"type", "source_id", "recipient_id"}),
         indexes = {
                 @Index(name = "idx_notifications_recipient_id", columnList = "recipient_id, id"),
                 @Index(name = "idx_notifications_recipient_read", columnList = "recipient_id, read_at")
         })
 public class Notification {
+    private static final int DETAIL_MAX = 200;
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
@@ -34,6 +37,10 @@ public class Notification {
     @Column(name = "actor_name", nullable = false, length = 255)
     private String actorName;
 
+    // 글·노트·일정 제목 (알림을 만든 때의 내용)
+    @Column(length = DETAIL_MAX)
+    private String detail;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -42,12 +49,13 @@ public class Notification {
 
     protected Notification() {}
 
-    public Notification(User recipient, NotificationType type, Long sourceId, Long targetId, String actorName) {
+    public Notification(User recipient, NotificationType type, Long sourceId, Long targetId, String actorName, String detail) {
         this.recipient = recipient;
         this.type = type;
         this.sourceId = sourceId;
         this.targetId = targetId;
         this.actorName = actorName;
+        this.detail = detail == null || detail.length() <= DETAIL_MAX ? detail : detail.substring(0, DETAIL_MAX - 1) + "…";
     }
 
     @PrePersist
@@ -63,6 +71,7 @@ public class Notification {
     public Long getSourceId() { return sourceId; }
     public Long getTargetId() { return targetId; }
     public String getActorName() { return actorName; }
+    public String getDetail() { return detail; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getReadAt() { return readAt; }
 }

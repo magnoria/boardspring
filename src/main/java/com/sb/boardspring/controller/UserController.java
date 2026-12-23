@@ -2,6 +2,7 @@ package com.sb.boardspring.controller;
 
 import com.sb.boardspring.dto.LoginRequest;
 import com.sb.boardspring.dto.LoginResponse;
+import com.sb.boardspring.dto.PasswordChangeRequest;
 import com.sb.boardspring.dto.SignupRequest;
 import com.sb.boardspring.dto.SignupResponse;
 import com.sb.boardspring.service.UserService;
@@ -9,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -55,6 +58,15 @@ public class UserController {
     public ResponseEntity<?> refresh(HttpServletRequest request, HttpServletResponse response) {
         String refresh = extractRefresh(request);
         RefreshTokenService.Pair pair = refreshTokens.rotate(refresh);
+        response.addHeader("Set-Cookie", refreshCookie(pair.refreshToken()).toString());
+        return ResponseEntity.ok(java.util.Map.of("token", pair.accessToken()));
+    }
+
+    // 비밀번호 변경 (로그인 필요). 새 토큰을 돌려주어 이 브라우저는 로그인이 이어진다
+    @PutMapping("/password")
+    public ResponseEntity<?> changePassword(@AuthenticationPrincipal Long userId,
+            @RequestBody PasswordChangeRequest request, HttpServletResponse response) {
+        RefreshTokenService.Pair pair = userService.changePassword(userId, request);
         response.addHeader("Set-Cookie", refreshCookie(pair.refreshToken()).toString());
         return ResponseEntity.ok(java.util.Map.of("token", pair.accessToken()));
     }

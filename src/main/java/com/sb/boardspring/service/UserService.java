@@ -6,17 +6,25 @@ import com.sb.boardspring.entity.User;
 import com.sb.boardspring.entity.UserRole;
 import com.sb.boardspring.entity.UserStatus;
 import com.sb.boardspring.exception.ForbiddenException;
+import com.sb.boardspring.dto.PasswordChangeRequest;
 import com.sb.boardspring.dto.SignupRequest;
 import com.sb.boardspring.dto.SignupResponse;
 import com.sb.boardspring.jwt.JwtUtil;
 import com.sb.boardspring.repository.UserRepository;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class UserService {
+
+    private static final int MIN_PASSWORD = 8;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -119,7 +127,7 @@ public class UserService {
         loginAttempts.succeeded(request.getEmail(), clientAddress);
 
         String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
-        RefreshTokenService.Pair pair = refreshTokens.issue(user, role);
+        RefreshTokenService.Pair pair = refreshTokens.issueForLogin(user, role);
         activityLog.record(ActivityLogService.USER, "LOGIN", user.getId(), "USER", user.getId(),
                 "ADMIN".equals(role) ? "관리자 로그인" : "로그인");
 
@@ -133,5 +141,42 @@ public class UserService {
                 "로그인 성공"
         );
 
+    }
+
+    // 비밀번호 변경: 지금 비밀번호를 다시 확인한다. 갱신 토큰을 새로 발급하므로 다른 기기의 로그인은 이어지지 않는다
+    @Transactional
+    public RefreshTokenService.Pair changePassword(Long userId, PasswordChangeRequest request) {
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (demoEmail.equalsIgnoreCase(user.getEmail())) {
+            throw new ForbiddenException("체험 계정의 비밀번호는 바꿀 수 없습니다.");
+        }
+        if (user.getStatus() != UserStatus.APPROVED) {
+            throw new ForbiddenException("승인된 회원만 비밀번호를 바꿀 수 있습니다.");
+        }
+        String current = request.currentPassword() == null ? "" : request.currentPassword();
+        String next = request.newPassword() == null ? "" : request.newPassword();
+        if (next.isBlank() || next.length() < MIN_PASSWORD) {
+            throw new IllegalArgumentException("새 비밀번호는 " + MIN_PASSWORD + "자 이상으로 입력하세요.");
+        }
+        // BCrypt 는 72바이트까지만 사용한다 (한글은 한 글자가 3바이트)
+        if (next.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("새 비밀번호가 너무 깁니다. 영문 72자, 한글 24자 이하로 입력하세요.");
+        }
+
+        String attemptKey = "password-change:" + userId;   // 로그인 시도와 따로 센다
+        loginAttempts.check(attemptKey, null);
+        if (!passwordEncoder.matches(current, user.getPassword())) {
+            loginAttempts.failed(attemptKey, null);
+            throw new IllegalArgumentException("지금 비밀번호가 올바르지 않습니다.");
+        }
+        loginAttempts.succeeded(attemptKey, null);
+        if (next.equals(current)) throw new IllegalArgumentException("지금과 다른 비밀번호를 입력하세요.");
+
+        user.setPassword(passwordEncoder.encode(next));
+        String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
+        RefreshTokenService.Pair pair = refreshTokens.issue(user, role);
+        activityLog.record(ActivityLogService.USER, "PASSWORD_CHANGE", userId, "USER", userId, "비밀번호 변경");
+        return pair;
     }
 }

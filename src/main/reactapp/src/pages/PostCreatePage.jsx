@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/auth";
 import PostEditor from "../components/PostEditor";
+import { postDraftKey } from "../utils/postDraft";
 
 // 글 작성 (/posts/new)
 function PostCreatePage(){
@@ -36,6 +37,8 @@ function PostCreatePage(){
         <PostEditor
             kicker="📋 자유게시판"
             heading="새 글 쓰기"
+            contentMax={20000}
+            draftKey={postDraftKey(localStorage.getItem('userId'))}
             submitLabel="등록"
             onSubmit={handleSubmit}
             onCancel={() => navigate(-1)}

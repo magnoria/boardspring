@@ -24,6 +24,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/posts/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/posts/*/views").permitAll()   // 조회수
                         // 공지 읽기는 누구나 (쓰기는 /api/admin/notices → 아래 ADMIN 규칙)
                         .requestMatchers(HttpMethod.GET, "/api/notices", "/api/notices/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/project-updates").permitAll()

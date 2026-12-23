@@ -7,6 +7,8 @@ import com.sb.boardspring.jwt.JwtUtil;
 import com.sb.boardspring.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,16 +18,19 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class RefreshTokenService {
     private final UserRepository users;
     private final JwtUtil jwt;
+    private final EntityManager entityManager;
 
-    public RefreshTokenService(UserRepository users, JwtUtil jwt) {
+    public RefreshTokenService(UserRepository users, JwtUtil jwt, EntityManager entityManager) {
         this.users = users;
         this.jwt = jwt;
+        this.entityManager = entityManager;
     }
 
     public record Pair(String accessToken, String refreshToken) {}
@@ -35,6 +40,18 @@ public class RefreshTokenService {
         String refresh = jwt.createRefreshToken(user.getId(), user.getEmail(), role, UUID.randomUUID().toString());
         user.setRefreshToken(hash(refresh), jwt.getRefreshExpiration());
         return new Pair(jwt.createToken(user.getId(), user.getEmail(), role), refresh);
+    }
+
+    // 비밀번호 로그인: 확인하는 사이 비밀번호가 바뀌었으면 옛 비밀번호로 로그인시키지 않는다
+    @Transactional
+    public Pair issueForLogin(User checked, String role) {
+        String checkedPassword = checked.getPassword();
+        User user = entityManager.find(User.class, checked.getId());
+        // 이미 읽어 둔 값이 아니라 DB 의 지금 값을, 행을 잠그고 다시 읽는다
+        if (user != null) entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+        if (user == null || !Objects.equals(checkedPassword, user.getPassword()))
+            throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
+        return issue(user, role);
     }
 
     @Transactional

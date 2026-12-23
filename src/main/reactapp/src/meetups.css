@@ -1,0 +1,94 @@
+/* 일정과 기록 (/meetups) */
+.meetups { display: grid; gap: 1.25rem; }
+.meetups h2, .meetups h3 { margin: 0; }
+.meetups-head, .meetups-filter, .meetups-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.meetups-head { justify-content: space-between; }
+.meetups-pages { justify-content: center; }
+.meetups-tabs { display: flex; gap: .25rem; padding: .25rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.meetups-tabs button { min-height: 40px; padding: 0 1rem; border: 0; border-radius: 9px; background: none; color: var(--text-muted); font: inherit; cursor: pointer; }
+.meetups-tabs button[aria-pressed=true] { background: var(--surface-strong); color: var(--text-main); font-weight: 700; }
+.meetups select, .meetup-form input, .meetup-form textarea, .meetup-review-form input {
+  box-sizing: border-box; min-height: 44px; padding: .6rem .8rem; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font: inherit; color-scheme: dark;
+}
+.meetup-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.meetup-card { display: flex; flex-direction: column; height: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: inherit; text-decoration: none; }
+.meetup-card:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+.meetup-card:focus-visible, .meetups-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meetup-cover { display: block; aspect-ratio: 16 / 9; }
+.meetup-card-body { display: grid; gap: .4rem; padding: 1rem; overflow-wrap: anywhere; }
+.meetup-card-body strong { font-size: 1.05rem; }
+.meetup-card-body small, .meetups .muted, .meetup-form small { color: var(--text-muted); }
+.meetup-card-body em { margin-left: .5rem; padding: .1rem .5rem; border-radius: 99px; background: var(--accent-soft); color: var(--success-text); font-style: normal; }
+.meetup-cover img, .meetup-photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.meetup-photo-empty { display: grid; place-items: center; width: 100%; height: 100%; min-height: 90px; background: var(--surface); color: var(--text-muted); font-size: .85rem; }
+
+.meetup-form label { display: grid; gap: .4rem; }
+.meetup-form input, .meetup-form textarea { width: 100%; margin: 0; }
+.meetup-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; gap: 1rem; }
+
+.meetup-detail .post-item h1 { margin: .6rem 0; overflow-wrap: anywhere; }
+.meetup-detail .post-item h2 { margin: 1.25rem 0 .5rem; font-size: 1.1rem; }
+.meetup-detail section.post-item h2 { margin-top: 0; }
+.meetup-detail dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0; }
+.meetup-detail dt { color: var(--text-muted); }
+.meetup-detail dd { margin: 0; overflow-wrap: anywhere; }
+.meetup-badge { display: inline-block; padding: .2rem .7rem; border-radius: 99px; background: var(--accent-soft); color: var(--success-text); font-size: .85rem; }
+.meetup-badge.past { background: var(--surface-strong); color: var(--text-soft); }
+.meetup-answer[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--success-text); }
+.meetup-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: .9rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.meetup-photos img, .meetup-photos .meetup-photo-empty { aspect-ratio: 4 / 3; height: auto; border-radius: var(--radius-sm); }
+.meetup-photos small { display: flex; justify-content: space-between; align-items: center; margin-top: .3rem; color: var(--text-muted); }
+.meetup-photos button, .meetup-reviews button { min-height: 32px; border: 0; background: none; color: var(--danger-text); font: inherit; font-size: .85rem; cursor: pointer; }
+.meetup-upload { display: grid; gap: .5rem; }
+.meetup-reviews { display: grid; gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.meetup-review-form { display: flex; flex-wrap: wrap; gap: .6rem; }
+.meetup-review-form input { flex: 1 1 220px; min-width: 0; }
+
+.time-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.time-picker legend { margin-bottom: .4rem; padding: 0; }
+.time-picker-selects { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.time-picker-selects select { width: 100%; min-width: 0; }
+.time-picker-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: .5rem; }
+.time-picker-quick button { min-height: 44px; padding: 0 .4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-soft); font: inherit; font-size: .9rem; cursor: pointer; }
+.time-picker-quick button:hover { border-color: var(--border-hover); }
+.time-picker-quick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.time-picker-quick button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--success-text); font-weight: 700; }
+
+.calendar-head { display: flex; align-items: center; gap: .5rem; }
+.calendar-head h3 { min-width: 8.5rem; text-align: center; }
+.calendar-head button { min-width: 44px; min-height: 44px; padding: 0 .8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-main); font: inherit; font-weight: 700; }
+.calendar-head button:hover:not(:disabled) { border-color: var(--border-hover); }
+.calendar-head button:disabled { opacity: .4; cursor: default; }
+.calendar-today { margin-left: auto; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: #120f25; }
+.calendar-weekday { padding: .3rem 0; color: var(--text-muted); font-size: .85rem; font-weight: 700; text-align: center; }
+.calendar-weekday:first-child { color: #ff9aa8; }
+.calendar-weekday:nth-child(7) { color: #9ec5ff; }
+.calendar-day { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 96px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, .04); color: var(--text-main); font: inherit; text-align: left; }
+.calendar-day:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+.calendar-day.past { color: var(--text-muted); }
+.calendar-day[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.calendar-day:focus-visible, .calendar-head button:focus-visible, .calendar-detail a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.calendar-day b { width: 1.8em; height: 1.8em; border-radius: 50%; font-size: .9rem; line-height: 1.8em; text-align: center; }
+.calendar-day.today b { background: linear-gradient(120deg, #6a3df5, #b52bd0); color: #fff; }
+.calendar-item { overflow: hidden; padding: 2px 6px; border-radius: 6px; background: rgba(140, 108, 255, .3); color: #fff; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-item.going { background: rgba(0, 194, 168, .32); }
+.calendar-detail { padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: #120f25; }
+.calendar-detail ul { display: grid; gap: .5rem; margin: .9rem 0 0; padding: 0; list-style: none; }
+.calendar-detail li a { display: flex; align-items: center; gap: 1rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.calendar-detail li a:hover { border-color: var(--border-hover); background: var(--surface-hover); }
+.calendar-detail li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.calendar-detail li small { display: block; color: var(--text-muted); }
+.calendar-detail time { flex-shrink: 0; color: var(--success-text); font-weight: 700; }
+.calendar-detail em { flex-shrink: 0; color: var(--success-text); font-style: normal; }
+
+/* 휴대폰: 칸이 좁아 제목 대신 점으로. 제목은 날짜를 눌러 아래에서 본다 */
+@media (max-width: 640px) {
+  .calendar { gap: 3px; padding: 8px; }
+  .calendar-day { flex-flow: row wrap; align-content: flex-start; justify-content: center; gap: 3px; min-height: 58px; padding: 4px 2px; }
+  .calendar-day b { margin: 0 calc(50% - .9em); }
+  .calendar-day small { display: none; }
+  .calendar-item { width: 7px; height: 7px; padding: 0; border-radius: 50%; background: #a78bff; font-size: 0; }
+  .calendar-item.going { background: #00d6ba; }
+}

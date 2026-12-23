@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiFetch, apiFetchResponse, initializeTokenRefresh, logout, saveSession, scheduleTokenRefresh, stopTokenRefresh, SESSION_EXPIRED_MESSAGE } from '../src/api/auth.js'
+import { apiFetch, apiFetchResponse, changePassword, initializeTokenRefresh, logout, saveSession, scheduleTokenRefresh, stopTokenRefresh, SESSION_EXPIRED_MESSAGE } from '../src/api/auth.js'
 
 const jwt = (expSeconds) => `header.${btoa(JSON.stringify({ exp: expSeconds })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`
 
@@ -254,4 +254,41 @@ test('a logout in another tab sends this tab to the login page, a token renewal 
         delete globalThis.window
         delete globalThis.document
     }
+})
+
+test('a password change stores the new token, renewing an expired one first', async () => {
+    const values = setup()
+    globalThis.fetch = async (url, options) => {
+        if (url.endsWith('/refresh')) return Response.json({ token: 'renewed' })
+        return options.headers.Authorization === 'Bearer renewed' ? Response.json({ token: 'after-change' }) : new Response('', { status: 401 })
+    }
+    await changePassword('old', 'new-password')
+    assert.equal(values.get('token'), 'after-change')
+})
+
+test('a rejected password change keeps the login and shows the server message', async () => {
+    const values = setup('valid')
+    globalThis.fetch = async () => Response.json({ message: '지금 비밀번호가 올바르지 않습니다.' }, { status: 400 })
+    await assert.rejects(changePassword('x', 'new-password'), { message: '지금 비밀번호가 올바르지 않습니다.', status: 400 })
+    assert.equal(values.get('token'), 'valid')
+})
+
+test('logging out during a password change revokes afterwards and does not sign back in', async () => {
+    const values = setup('valid')
+    const calls = []
+    let finish
+    globalThis.fetch = async url => {
+        calls.push(url.split('/').at(-1))
+        if (url.endsWith('/password')) return new Promise(resolve => { finish = () => resolve(Response.json({ token: 'revived' })) })
+        return new Response(null, { status: 204 })
+    }
+    const changing = changePassword('old', 'new-password')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const leaving = logout()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.deepEqual(calls, ['password'])
+    finish()
+    await Promise.all([changing, leaving])
+    assert.deepEqual(calls, ['password', 'logout'])
+    assert.equal(values.has('token'), false)
 })

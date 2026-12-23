@@ -16,6 +16,11 @@ function dispatch(name) {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(name))
 }
 
+// 여러 사람이 함께 쓰는 체험 계정인지. 화면을 숨기는 용도일 뿐, 실제로 막는 것은 서버(UserService.changePassword)다
+export function isDemoAccount() {
+    return localStorage.getItem('email') === 'demo@boardspring.demo'
+}
+
 // 로그인 응답을 저장한다 (일반 로그인과 체험 로그인이 같이 씀)
 export function saveSession(data) {
     localStorage.setItem('token', data.token)
@@ -25,6 +30,52 @@ export function saveSession(data) {
     localStorage.setItem('role', data.role) // ADMIN 이면 "회원 관리" 메뉴
     globalThis.sessionStorage?.removeItem(LOGOUT_INCOMPLETE_KEY)
     scheduleTokenRefresh(data.token)
+}
+
+// 비밀번호 변경: 서버가 갱신 쿠키도 새로 바꾸므로 토큰 갱신·로그아웃과 같은 잠금 안에서 처리한다.
+// apiFetch 는 401 이면 같은 잠금을 다시 기다려 멈추므로, 여기서는 fetch 를 직접 쓴다
+export async function changePassword(currentPassword, newPassword) {
+    const send = async () => {
+        const token = localStorage.getItem('token')
+        if (!token) throw Object.assign(new Error(SESSION_EXPIRED_MESSAGE), { status: 401 })
+        const response = await fetch(`${BASE_URL}/api/users/password`, {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword, newPassword }),
+            credentials: 'include',
+            signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+        })
+        if (response.ok) {
+            const data = await response.json()
+            // 기다리는 사이 로그아웃했으면 다시 로그인시키지 않는다
+            if (localStorage.getItem('token')) {
+                localStorage.setItem('token', data.token)
+                scheduleTokenRefresh(data.token)
+            }
+        }
+        return response
+    }
+    const locked = async () => {
+        if (globalThis.navigator?.locks?.request) return navigator.locks.request(REFRESH_LOCK, send)
+        await refreshPromise?.catch(() => {})
+        return send()
+    }
+
+    let response
+    try {
+        response = await locked()
+        if (response.status === 401) {
+            await refreshAccessToken()
+            response = await locked()
+        }
+    } catch (error) {
+        if (error.status === 401) {
+            expireSession()
+            throw Object.assign(new Error(SESSION_EXPIRED_MESSAGE), { status: 401 })
+        }
+        throw new Error('서버의 답을 받지 못했습니다. 비밀번호가 이미 바뀌었을 수도 있으니, 새 비밀번호로 로그인되는지 먼저 확인해 주세요.', { cause: error })
+    }
+    if (!response.ok) throw await failure(response)
 }
 
 // 로그아웃·만료 때 브라우저에 남은 로그인 정보를 모두 지운다
@@ -227,6 +278,17 @@ export async function apiFetchResponse(url, options = {}) {
     return response
 }
 
+async function failure(response) {
+    const text = await response.text()
+    let message = text
+    try {
+        message = JSON.parse(text).message || text
+    } catch {
+        // Use the server response as-is when it is not JSON.
+    }
+    return Object.assign(new Error(message || '요청 실패'), { status: response.status })
+}
+
 export async function apiFetch(url, options = {}) {
     const hadToken = Boolean(localStorage.getItem('token'))
     const response = await apiFetchResponse(url, options)
@@ -235,14 +297,7 @@ export async function apiFetch(url, options = {}) {
         throw Object.assign(new Error(SESSION_EXPIRED_MESSAGE), { status: 401 })
     }
     if (!response.ok) {
-        const text = await response.text()
-        let message = text
-        try {
-            message = JSON.parse(text).message || text
-        } catch {
-            // Use the server response as-is when it is not JSON.
-        }
-        throw Object.assign(new Error(message || '요청 실패'), { status: response.status })
+        throw await failure(response)
     }
 
     const contentType = response.headers.get('content-type')

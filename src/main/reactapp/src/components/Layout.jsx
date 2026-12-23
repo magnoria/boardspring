@@ -1,7 +1,8 @@
 ﻿import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import Banner from "./Banner";
-import { initializeTokenRefresh, logout } from "../api/auth";
+import NotificationBell from "./NotificationBell";
+import { initializeTokenRefresh, isDemoAccount, logout } from "../api/auth";
 
 // 화면 전체 틀: 왼쪽 메뉴바(sidebar) + 오른쪽 본문(main)
 //  - PC: 메뉴바가 왼쪽에 고정
@@ -52,15 +53,18 @@ function Layout({ children }){
       <aside className={'sidebar' + (menuOpen ? ' open' : '')}>
         <div className="sidebar-top">
           <Link to="/" className="brand">magnoria 게시판</Link>
-          <button
-            type="button"
-            className="menu-toggle"
-            aria-label="메뉴 열기"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpenPath(menuOpen ? null : location.pathname)}
-          >
-            {menuOpen ? '✕' : '☰'}
-          </button>
+          <div className="sidebar-actions">
+            {token && <NotificationBell />}
+            <button
+              type="button"
+              className="menu-toggle"
+              aria-label="메뉴 열기"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpenPath(menuOpen ? null : location.pathname)}
+            >
+              {menuOpen ? '✕' : '☰'}
+            </button>
+          </div>
         </div>
 
         <div className="sidebar-body">
@@ -87,6 +91,9 @@ function Layout({ children }){
             <NavLink to="/" end className={linkClass}>📋 게시글 목록</NavLink>
             {token && <NavLink to="/posts/new" className={linkClass}>✏️ 글 작성</NavLink>}
 
+            {token && <p className="side-title">모임</p>}
+            {token && <NavLink to="/meetups" className={linkClass}>📅 일정과 기록</NavLink>}
+
             <p className="side-title">지식</p>
             <NavLink to="/shared-notes" className={linkClass}>📚 공유 학습노트</NavLink>
             {token && <NavLink to="/me/notes" className={linkClass}>📒 나의 학습노트</NavLink>}
@@ -108,6 +115,7 @@ function Layout({ children }){
             )}
 
             <p className="side-title">계정</p>
+            {token && !isDemoAccount() && <NavLink to="/me/password" className={linkClass}>🔒 비밀번호 변경</NavLink>}
             {token ? (
               <button type="button" className="side-link side-button" onClick={handleLogout}>
                 🚪 로그아웃
