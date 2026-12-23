@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiFetch, apiFetchResponse, scheduleTokenRefresh, stopTokenRefresh } from '../src/api/auth.js'
+import { apiFetch, apiFetchResponse, initializeTokenRefresh, logout, saveSession, scheduleTokenRefresh, stopTokenRefresh, SESSION_EXPIRED_MESSAGE } from '../src/api/auth.js'
 
 const jwt = (expSeconds) => `header.${btoa(JSON.stringify({ exp: expSeconds })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`
 
@@ -84,4 +84,174 @@ test('preserves multipart request headers while using shared auth handling', asy
     await apiFetchResponse('/api/admin/files', { method: 'POST', body: form })
     assert.equal(requestHeaders['Content-Type'], undefined)
     assert.equal(requestHeaders.Authorization, 'Bearer current-token')
+})
+
+test('clears an expired session and shows a readable message when refresh fails', async () => {
+    const values = setup()
+    values.set('userName', 'tester')
+    const session = new Map()
+    globalThis.sessionStorage = { getItem: k => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: k => session.delete(k) }
+    const events = []
+    globalThis.window = { dispatchEvent: e => events.push(e.type) }
+    globalThis.fetch = async (url) => {
+        if (url.endsWith('/refresh')) return new Response('', { status: 401 })
+        return Response.json({ status: 401, error: 'Unauthorized', path: '/api/notices' }, { status: 401 })
+    }
+    try {
+        await assert.rejects(apiFetch('/api/notices'), { message: SESSION_EXPIRED_MESSAGE, status: 401 })
+        assert.equal(values.get('token'), undefined)
+        assert.equal(values.get('userName'), undefined)
+        assert.equal(session.get('sessionExpiredNotice'), 'true')
+        assert.ok(events.includes('boardspring:session-expired'))
+    } finally {
+        delete globalThis.window
+        delete globalThis.sessionStorage
+    }
+})
+
+test('logout revokes the refresh cookie on the server without needing an access token', async () => {
+    const values = setup()
+    values.set('role', 'USER')
+    const calls = []
+    globalThis.fetch = async (url, options = {}) => {
+        calls.push({ url, ...options })
+        return new Response(null, { status: 204 })
+    }
+    assert.equal(await logout(), true)
+    assert.equal(calls.length, 1)
+    assert.ok(calls[0].url.endsWith('/api/users/logout'))
+    assert.equal(calls[0].method, 'POST')
+    assert.equal(calls[0].credentials, 'include')
+    assert.equal(calls[0].headers?.Authorization, undefined)
+    assert.equal(values.size, 0)
+})
+
+test('logout still clears this browser when the server is unreachable', async () => {
+    const values = setup()
+    globalThis.fetch = async () => { throw new TypeError('offline') }
+    assert.equal(await logout(), false)
+    assert.equal(values.get('token'), undefined)
+})
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 5))
+
+test('logout during a refresh clears at once, revokes afterwards and does not sign back in', async () => {
+    const values = setup()
+    const calls = []
+    let finishRefresh
+    globalThis.fetch = async (url) => {
+        calls.push(url.split('/').at(-1))
+        if (url.endsWith('/refresh')) return new Promise(resolve => { finishRefresh = () => resolve(Response.json({ token: 'revived' })) })
+        if (url.endsWith('/logout')) return new Response(null, { status: 204 })
+        return new Response('', { status: 401 })
+    }
+    const request = apiFetch('/api/me/notes').catch(error => error)
+    await tick()
+    const loggingOut = logout()
+    assert.equal(values.get('token'), undefined)
+    finishRefresh()
+    assert.equal(await loggingOut, true)
+    assert.equal((await request).status, 401)
+    assert.deepEqual(calls, ['notes', 'refresh', 'logout'])
+    assert.equal(values.get('token'), undefined)
+})
+
+test('a refresh queued behind a failed logout does not sign the browser back in', async () => {
+    const values = setup()
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: {
+        request: async (_name, ...rest) => { await held; return rest.at(-1)() },
+    } } })
+    const calls = []
+    globalThis.fetch = async (url) => {
+        calls.push(url.split('/').at(-1))
+        if (url.endsWith('/logout')) return new Response('', { status: 502 })
+        if (url.endsWith('/refresh')) return Response.json({ token: 'revived' })
+        return new Response('', { status: 401 })
+    }
+    try {
+        const request = apiFetch('/api/me/notes').catch(error => error)
+        await tick()
+        const loggingOut = logout()
+        release()
+        assert.equal(await loggingOut, false)
+        await request
+        assert.equal(calls.includes('refresh'), false)
+        assert.equal(values.get('token'), undefined)
+    } finally {
+        if (original) Object.defineProperty(globalThis, 'navigator', original)
+        else delete globalThis.navigator
+    }
+})
+
+test('repeated logout clicks share one request and a new login waits for it', async () => {
+    setup()
+    const calls = []
+    let finishLogout
+    globalThis.fetch = async (url) => {
+        calls.push(url.split('/').at(-1))
+        if (url.endsWith('/logout')) return new Promise(resolve => { finishLogout = () => resolve(new Response(null, { status: 204 })) })
+        return Response.json({ token: 'new-login' })
+    }
+    const first = logout()
+    const second = logout()
+    const login = apiFetch('/api/users/login', { method: 'POST' })
+    await tick()
+    assert.deepEqual(calls, ['logout'])
+    finishLogout()
+    assert.deepEqual(await Promise.all([first, second]), [true, true])
+    assert.equal((await login).token, 'new-login')
+    assert.deepEqual(calls, ['logout', 'login'])
+})
+
+test('a temporary refresh failure keeps the login', async () => {
+    for (const refresh of [() => { throw new TypeError('offline') }, () => new Response('', { status: 502 })]) {
+        const values = setup()
+        globalThis.fetch = async (url) => url.endsWith('/refresh') ? refresh() : new Response('', { status: 401 })
+        await assert.rejects(apiFetch('/api/me/notes'), /서버에 연결하지 못했습니다/)
+        assert.equal(values.get('token'), 'expired-token')
+    }
+})
+
+test('a failed logout leaves a retry flag and a new login removes it', async () => {
+    const values = setup()
+    const session = new Map()
+    globalThis.sessionStorage = { getItem: k => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: k => session.delete(k) }
+    const seen = []
+    globalThis.window = { dispatchEvent: e => seen.push([e.type, session.get('logoutIncomplete')]) }
+    globalThis.fetch = async () => new Response('', { status: 502 })
+    try {
+        assert.equal(await logout(), false)
+        assert.deepEqual(seen, [['boardspring:logout-finished', 'true']])
+        saveSession({ token: 'new-token', id: 1, name: 'tester', email: 'tester@example.test', role: 'USER' })
+        assert.equal(session.has('logoutIncomplete'), false)
+        assert.equal(values.get('token'), 'new-token')
+    } finally {
+        stopTokenRefresh()
+        delete globalThis.window
+        delete globalThis.sessionStorage
+    }
+})
+
+test('a logout in another tab sends this tab to the login page, a token renewal does not', () => {
+    const values = setup()
+    const events = []
+    const handlers = {}
+    globalThis.window = { dispatchEvent: e => events.push(e.type), addEventListener: (name, fn) => { handlers[name] = fn }, removeEventListener() {} }
+    globalThis.document = { addEventListener() {}, removeEventListener() {} }
+    const cleanup = initializeTokenRefresh()
+    try {
+        values.set('token', 'renewed')
+        handlers.storage({ key: 'token', newValue: 'renewed' })
+        assert.deepEqual(events, [])
+        values.delete('token')
+        handlers.storage({ key: 'token', newValue: null })
+        assert.deepEqual(events, ['boardspring:session-expired'])
+    } finally {
+        cleanup()
+        delete globalThis.window
+        delete globalThis.document
+    }
 })

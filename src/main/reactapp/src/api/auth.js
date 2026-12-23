@@ -1,11 +1,96 @@
 const BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? ''
 const REFRESH_EARLY_MS = 5 * 60 * 1000
+const REFRESH_RETRY_MS = 30 * 1000
+const REFRESH_TIMEOUT_MS = 8000
+const REFRESH_LOCK = 'boardspring-refresh-token'
+export const LOGOUT_INCOMPLETE_KEY = 'logoutIncomplete'
 
 let refreshPromise = null
 let refreshTimer = null
+let logoutPromise = null
+
+export const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
+const SESSION_KEYS = ['token', 'userId', 'userName', 'email', 'role']
 
 function dispatch(name) {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(name))
+}
+
+// 로그인 응답을 저장한다 (일반 로그인과 체험 로그인이 같이 씀)
+export function saveSession(data) {
+    localStorage.setItem('token', data.token)
+    localStorage.setItem('userId', data.id)
+    localStorage.setItem('userName', data.name)
+    localStorage.setItem('email', data.email)
+    localStorage.setItem('role', data.role) // ADMIN 이면 "회원 관리" 메뉴
+    globalThis.sessionStorage?.removeItem(LOGOUT_INCOMPLETE_KEY)
+    scheduleTokenRefresh(data.token)
+}
+
+// 로그아웃·만료 때 브라우저에 남은 로그인 정보를 모두 지운다
+export function clearSession() {
+    stopTokenRefresh()
+    SESSION_KEYS.forEach(key => localStorage.removeItem(key))
+    globalThis.sessionStorage?.removeItem(LOGOUT_INCOMPLETE_KEY)
+}
+
+// 로그아웃: 브라우저의 로그인 정보를 바로 지우고, 서버의 갱신 토큰과 쿠키도 폐기한다.
+// 갱신과 같은 잠금을 써서, 갱신 도중 새로 받은 토큰까지 폐기한다.
+// 서버 처리를 마치지 못하면 false 를 돌려주고, 로그인 화면이 다시 시도하도록 표시를 남긴다
+export function logout() {
+    clearSession()
+    if (!logoutPromise) {
+        logoutPromise = revokeOnServer().then(done => {
+            if (done) globalThis.sessionStorage?.removeItem(LOGOUT_INCOMPLETE_KEY)
+            else globalThis.sessionStorage?.setItem(LOGOUT_INCOMPLETE_KEY, 'true')
+            dispatch('boardspring:logout-finished')
+            return done
+        }).finally(() => {
+            logoutPromise = null
+        })
+    }
+    return logoutPromise
+}
+
+async function revokeOnServer() {
+    const revoke = async () => {
+        const response = await fetch(`${BASE_URL}/api/users/logout`, {
+            method: 'POST',
+            credentials: 'include',
+            signal: AbortSignal.timeout(5000),
+        })
+        return response.ok
+    }
+    try {
+        if (globalThis.navigator?.locks?.request) {
+            return await navigator.locks.request(REFRESH_LOCK, { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS + 2000) }, revoke)
+        }
+        await refreshPromise?.catch(() => {})
+        return await revoke()
+    } catch {
+        return false
+    }
+}
+
+// 토큰 갱신까지 실패하면: 만료된 토큰을 지우고(공개 화면까지 401 로 막히지 않게)
+// 로그인 화면에서 보여 줄 안내를 남긴 뒤, Layout 이 로그인 화면으로 보낸다
+function expireSession() {
+    if (!localStorage.getItem('token')) return
+    clearSession()
+    globalThis.sessionStorage?.setItem('sessionExpiredNotice', 'true')
+    dispatch('boardspring:session-expired')
+}
+
+// 서버가 거절했을 때만 만료로 본다. 네트워크 끊김·서버 오류면 로그인을 유지하고 잠시 뒤 다시 갱신한다
+function handleRefreshError(error) {
+    if (error.status === 401) return expireSession()
+    if (!localStorage.getItem('token')) return
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(renewInBackground, REFRESH_RETRY_MS)
+}
+
+function renewInBackground() {
+    return refreshAccessToken().catch(handleRefreshError)
 }
 
 function tokenExpiry(token) {
@@ -25,9 +110,7 @@ export function scheduleTokenRefresh(token = localStorage.getItem('token')) {
     const expiresAt = tokenExpiry(token)
     if (!expiresAt) return
     const delay = Math.max(0, expiresAt - Date.now() - REFRESH_EARLY_MS)
-    refreshTimer = setTimeout(() => {
-        refreshAccessToken().catch(() => dispatch('boardspring:session-expired'))
-    }, delay)
+    refreshTimer = setTimeout(renewInBackground, delay)
 }
 
 export function stopTokenRefresh() {
@@ -41,12 +124,17 @@ export function initializeTokenRefresh() {
         if (document.visibilityState === 'visible') {
             const token = localStorage.getItem('token')
             if (token && tokenExpiry(token) - Date.now() <= REFRESH_EARLY_MS) {
-                refreshAccessToken().catch(() => dispatch('boardspring:session-expired'))
+                renewInBackground()
             }
         }
     }
     const onStorage = event => {
         if (event.key === 'token') scheduleTokenRefresh(event.newValue)
+        // 다른 탭에서 로그아웃·만료 → 이 탭도 로그인 화면으로 (key 가 null 이면 저장소 전체 삭제)
+        if ((event.key === 'token' || event.key === null) && !localStorage.getItem('token')) {
+            stopTokenRefresh()
+            dispatch('boardspring:session-expired')
+        }
     }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('storage', onStorage)
@@ -59,20 +147,29 @@ export function initializeTokenRefresh() {
 
 function refreshAccessToken(expectedToken = localStorage.getItem('token')) {
     if (!refreshPromise) {
-        const issueRefresh = () => fetch(`${BASE_URL}/api/users/refresh`, {
-            method: 'POST',
-            credentials: 'include',
-        }).then(async response => {
-            if (!response.ok) throw Object.assign(new Error('세션 갱신 실패'), { status: response.status })
+        const refreshError = status => Object.assign(new Error('세션 갱신 실패'), { status })
+        // 토큰이 없으면 그사이 로그아웃한 것 → 다시 로그인시키지 않는다
+        const assertLoggedIn = () => {
+            if (!localStorage.getItem('token')) throw refreshError(401)
+        }
+        const issueRefresh = async () => {
+            assertLoggedIn()
+            const response = await fetch(`${BASE_URL}/api/users/refresh`, {
+                method: 'POST',
+                credentials: 'include',
+                signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+            })
+            if (!response.ok) throw refreshError(response.status)
             const data = await response.json()
+            assertLoggedIn()
             localStorage.setItem('token', data.token)
             scheduleTokenRefresh(data.token)
             dispatch('boardspring:session-refreshed')
             return data.token
-        })
+        }
 
         const lockedRefresh = globalThis.navigator?.locks?.request
-            ? navigator.locks.request('boardspring-refresh-token', async () => {
+            ? navigator.locks.request(REFRESH_LOCK, async () => {
                 const latestToken = localStorage.getItem('token')
                 if (latestToken && latestToken !== expectedToken && tokenExpiry(latestToken) > Date.now()) {
                     return latestToken
@@ -99,6 +196,8 @@ function requestHeaders(options, token) {
 }
 
 export async function apiFetchResponse(url, options = {}) {
+    // 로그아웃이 끝나기 전에 새로 로그인하면, 늦게 온 로그아웃 응답이 새 쿠키를 지운다 → 끝날 때까지 기다린다
+    if (logoutPromise) await logoutPromise
     const token = localStorage.getItem('token')
     const request = accessToken => fetch(`${BASE_URL}${url}`, {
         ...options,
@@ -113,19 +212,28 @@ export async function apiFetchResponse(url, options = {}) {
             const latestToken = localStorage.getItem('token')
             const accessToken = latestToken && latestToken !== token ? latestToken : await refreshAccessToken(token)
             response = await request(accessToken)
-        } catch {
+        } catch (error) {
             // 다른 탭의 refresh가 먼저 끝났으면 새 토큰으로 한 번 더 시도한다.
             const latestToken = localStorage.getItem('token')
             if (latestToken && latestToken !== token) response = await request(latestToken)
+            // 갱신 서버에 잠시 닿지 못한 것뿐이면 로그인을 지우지 않는다
+            else if (latestToken && error.status !== 401) {
+                throw Object.assign(new Error('서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'), { status: error.status ?? 0 })
+            }
         }
     }
 
-    if (!response.ok && response.status === 401 && token) dispatch('boardspring:session-expired')
+    if (!response.ok && response.status === 401 && token) expireSession()
     return response
 }
 
 export async function apiFetch(url, options = {}) {
+    const hadToken = Boolean(localStorage.getItem('token'))
     const response = await apiFetchResponse(url, options)
+    if (!response.ok && response.status === 401 && hadToken && !url.endsWith('/login')) {
+        // 서버의 날것 JSON 대신 사람이 읽을 문구
+        throw Object.assign(new Error(SESSION_EXPIRED_MESSAGE), { status: 401 })
+    }
     if (!response.ok) {
         const text = await response.text()
         let message = text

@@ -17,7 +17,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.CookieValue;
 import com.sb.boardspring.service.RefreshTokenService;
 
 @RestController
@@ -59,9 +59,14 @@ public class UserController {
         return ResponseEntity.ok(java.util.Map.of("token", pair.accessToken()));
     }
 
+    // 갱신 쿠키만으로 처리한다 → 접속 토큰이 이미 만료됐어도 로그아웃할 수 있음
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@AuthenticationPrincipal Long userId, HttpServletResponse response) {
-        if (userId != null) refreshTokens.revoke(userId);
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = "boardspring_refresh", required = false) String refresh, HttpServletResponse response) {
+        // 쿠키가 온 요청에만 처리한다 → 다른 사이트가 보낸 폼(쿠키가 안 실림)으로는 로그아웃시킬 수 없음
+        if (refresh == null) return ResponseEntity.noContent().build();
+        // 폐기가 실패하면(DB 오류) 쿠키를 남겨 둔다 → 화면에서 다시 시도할 수 있음
+        refreshTokens.revoke(refresh);
         response.addHeader("Set-Cookie", ResponseCookie.from("boardspring_refresh", "")
                 .httpOnly(true).secure(true).sameSite("Lax").path("/api/users")
                 .maxAge(java.time.Duration.ZERO).build().toString());

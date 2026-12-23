@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import Banner from "./Banner";
-import { initializeTokenRefresh, stopTokenRefresh } from "../api/auth";
+import { initializeTokenRefresh, logout } from "../api/auth";
 
 // 화면 전체 틀: 왼쪽 메뉴바(sidebar) + 오른쪽 본문(main)
 //  - PC: 메뉴바가 왼쪽에 고정
@@ -11,7 +11,6 @@ function Layout({ children }){
     const location = useLocation();
     const [menuOpenPath, setMenuOpenPath] = useState(null);
     const menuOpen = menuOpenPath === location.pathname;
-    const [sessionExpired, setSessionExpired] = useState(false)
     const [loginSuccess, setLoginSuccess] = useState(() => {
         const shouldShow = sessionStorage.getItem('loginSuccessBanner') === 'true'
         if (shouldShow) sessionStorage.removeItem('loginSuccessBanner')
@@ -30,24 +29,18 @@ function Layout({ children }){
 
     useEffect(() => {
         const cleanup = initializeTokenRefresh()
-        const onExpired = () => setSessionExpired(true)
-        const onRefreshed = () => setSessionExpired(false)
+        // 로그인 만료(갱신 실패) → 로그인 화면으로. 안내 문구는 LoginPage 가 보여 준다
+        const onExpired = () => navigate('/login', { replace: true })
         window.addEventListener('boardspring:session-expired', onExpired)
-        window.addEventListener('boardspring:session-refreshed', onRefreshed)
         return () => {
             cleanup()
             window.removeEventListener('boardspring:session-expired', onExpired)
-            window.removeEventListener('boardspring:session-refreshed', onRefreshed)
         }
-    }, [])
+    }, [navigate])
 
+    // 서버 응답을 기다리지 않고 바로 이동한다. 서버 처리가 실패하면 LoginPage 가 안내한다
     const handleLogout = () => {
-        stopTokenRefresh()
-        localStorage.removeItem('token')
-        localStorage.removeItem('userId')
-        localStorage.removeItem('userName')
-        localStorage.removeItem('email')
-        localStorage.removeItem('role')
+        logout()
         navigate('/login')
     }
 
@@ -134,7 +127,6 @@ function Layout({ children }){
           <img src="/mascot/wave.webp" alt="" />
           <span><strong>로그인 성공!</strong><small>{userName ? `${userName}님, 반가워요.` : '다시 만나 반가워요.'}</small></span>
         </div>}
-        {sessionExpired && <p role="alert">로그인 시간이 만료됐습니다. 다시 로그인해 주세요. <Link to="/login">로그인</Link></p>}
         {/* 소개 페이지는 자기 머리글이 있으므로 배너 생략 */}
         {location.pathname !== '/about' && <Banner />}
         {children}
