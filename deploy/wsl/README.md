@@ -1506,3 +1506,46 @@ npx vercel@latest login
 - 변경 파일: `PostController.java`, `PostService.java`, `PostRepository.java`, `PostListPage.jsx`, `styles.css`, `PostRepositorySearchTests.java`.
 - Gradle 전체 테스트·`bootJar`, 변경 JSX ESLint, WSL용 Vite 빌드 통과. WSL API에서 작성자 이름과 본문 검색으로 기존 게시글이 조회되는 것을 확인했다. 배포 사이트의 실제 브라우저에서 작성자 검색·본문 검색·결과 없음·전체 보기 복원을 확인했다. WSL API·사이트 200, Vercel `boardspring-wsl` production READY·사이트 200·저장소 파일 비노출 확인.
 - WSL 백업 `/home/magnoria/deploy-20261220_190009`. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/Hz5gcJEsnYeNXkdmmFKGLCBzxtT2
+
+### 50. 로그인 만료 안내와 로그인 화면 이동 (2026-12-21)
+
+- 증상: 공지 화면에서 `{"status":401,"error":"Unauthorized","path":"/api/notices"}` 같은 서버 응답 JSON이 그대로 보였다. 공지 읽기는 누구나 가능한 API다. 하지만 브라우저에 만료된 access token이 남아 있었고, refresh 쿠키로 다시 받는 것도 실패했다. 그 상태에서 화면이 만료된 토큰을 계속 `Authorization`에 실어 보냈다. `JwtFilter`는 잘못된 토큰이면 공개 API여도 401을 돌려준다.
+- 수정: `auth.js`에 `clearSession()`과 만료 처리 함수를 추가했다. 토큰 갱신이 실패하면 순서대로 다음을 한다.
+  1. 브라우저의 로그인 정보(token, userId, userName, email, role)를 지운다.
+  2. 안내 표시를 sessionStorage에 남긴다.
+  3. `boardspring:session-expired` 이벤트를 보낸다.
+- 이벤트를 받은 `Layout`은 로그인 화면(`/login`)으로 이동한다. `LoginPage`는 "로그인이 만료되었습니다. 다시 로그인해 주세요."를 한 번만 보여 준다. 새로고침하면 안내는 사라진다. 이때 401 오류 메시지도 서버 JSON 대신 같은 문구로 바꿨다. 로그아웃 버튼도 같은 `clearSession()`을 쓴다.
+- 서버 코드·DB·서버 설정은 바꾸지 않았다.
+- 변경 파일: `src/main/reactapp/src/api/auth.js`, `components/Layout.jsx`, `pages/LoginPage.jsx`, `test/auth.test.js`(갱신 실패 시 세션 정리·문구 시험 추가).
+- 확인: 프론트 시험 11개 통과, 변경 파일 ESLint 통과, Vite 빌드 통과. 배포 사이트에 가짜 만료 토큰을 넣고 `/notice`로 이동해 다음을 확인했다.
+  - 로그인 화면으로 이동하고 안내 문구가 보인다.
+  - token·userName이 지워진다.
+  - 새로고침하면 문구가 사라진다.
+  - 그 뒤 `/notice`에서 공지가 정상으로 보인다.
+- 배포: WSL 백업 `/home/magnoria/deploy-20261221_161747`. WSL·Vercel 모두 js `index-hLsEDJir.js`, Vercel 화면 200·저장소 파일 비노출 확인.
+
+### 51. 나의 학습노트 상세 버튼 테마 정리 (2026-12-21)
+
+- 노트 상세의 `수정`, `공유 해제`, `공유 글 보기`, `삭제`가 공통 버튼 또는 정의되지 않은 버튼 클래스에 의존해 화면에서 구분이 약했다. 상세 동작에만 적용되는 클래스를 추가해 수정은 민트색, 공유 해제는 노란색, 공유 글 보기는 파란색, 삭제는 붉은색 계열로 정리했다. 비공개 노트의 `공유 게시판에 올리기`는 기존 저장 버튼과 어울리는 민트색 강조 버튼으로 표시한다.
+- 모든 버튼과 링크에 같은 최소 높이(44px), 간격, 마우스·키보드 포커스 스타일을 적용했다. 좁은 화면에서는 두 줄로 자연스럽게 배치한다. 기능과 서버 API는 바꾸지 않았다. 변경 파일: `MemberNotesPage.jsx`, `styles.css`.
+- 변경 JSX ESLint, WSL용 Vite 빌드, `git diff --check` 통과. 실제 브라우저의 임시 미리보기 데이터로 컴퓨터·휴대폰 화면에서 네 동작의 색상·최소 높이·가로 스크롤 없음을 확인했다. 시험용 미리보기는 서버 데이터를 만들지 않았다.
+- WSL 사이트 배포 완료: API·사이트 200, 백업 `/home/magnoria/deploy-20261221_223351`. Vercel CLI 기기 재승인 후 `boardspring-wsl` production READY·화면 200·저장소 파일 비노출을 확인했다. Vercel 배포 https://vercel.com/magnoria-7708s-projects/boardspring-wsl/4L5erXQUGouJJdZnxDJEsAYQSUNz
+
+### 52. 댓글 알림 백엔드와 회원별 알림 API (2026-12-22)
+
+- 게시글 댓글과 공유 학습노트 댓글을 저장할 때, 작성자가 다르면 원글·원노트 작성자에게 알림을 남긴다. 자기 글·노트에 쓴 댓글은 알리지 않는다. 댓글과 알림은 같은 DB 트랜잭션에 저장돼 실패 시 함께 취소된다. 알림에는 댓글 내용 대신 종류·대상 ID·댓글 작성자 이름을 보관한다.
+- `notifications` 테이블은 받는 회원 ID, 종류(`POST_COMMENT`/`SHARED_NOTE_COMMENT`), 원인 댓글 ID, 대상 글·노트 ID, 작성자 이름, 생성 시각, 읽은 시각을 저장한다. `(type, source_id)` 고유 제약으로 동일 댓글의 중복 알림을 막고, 받는 회원별 목록·읽지 않은 개수 인덱스를 둔다. SQL은 `deploy/wsl/sql/2026-12-21_notifications.sql`이다. 회원 계정이 삭제되면 그 회원이 받은 알림은 함께 삭제된다.
+- 로그인 회원은 `GET /api/me/notifications?page=0&size=20`으로 최신 알림 목록(최대 50개/페이지), `GET /api/me/notifications/unread-count`로 읽지 않은 개수를 가져온다. `PATCH /api/me/notifications/{id}/read`와 `PATCH /api/me/notifications/read-all`로 읽음 처리한다. 서버가 토큰의 회원 ID로만 조회·수정하므로 다른 회원 알림 ID는 404다. 응답은 캐시하지 않는다. 화면의 종 아이콘·실시간 갱신은 이후 단계다.
+- 변경 파일: `Notification.java`, `NotificationType.java`, `NotificationRepository.java`, `NotificationService.java`, `NotificationController.java`, `CommentService.java`, `SharedNoteCommentController.java`, `NotificationFlowTests.java` 및 SQL.
+- 알림 흐름 통합 테스트에서 게시글·공유 노트 댓글 생성, 자기 댓글 제외, 타인 알림 읽기 404, 개별·일괄 읽음과 개수 변화를 확인했다. Gradle 전체 테스트·`bootJar` 통과. 회원 삭제 시 알림 정리와 작성자 이름 누락 처리를 보강한 뒤 대상 테스트·`bootJar`를 다시 통과했다. SQL 적용 후 WSL 최종 배포에서 API·사이트 200, 백업 `/home/magnoria/deploy-20261222_192225`. Vercel 경유 API에서 비로그인 목록 403, 임시 관리자 계정 목록·읽지 않은 개수 200을 확인했다. 실제 글·노트·댓글 데이터는 만들거나 수정하지 않았다. 화면 코드는 바뀌지 않아 Vercel 재배포는 하지 않았다.
+
+### 53. 로그아웃할 때 서버의 갱신 토큰도 폐기 (2026-12-23)
+
+- **문제:** 로그아웃 버튼이 브라우저의 로그인 정보만 지우고 `/api/users/logout`을 부르지 않았다. 그래서 30일짜리 갱신 쿠키와 DB 해시가 남아, 같은 브라우저에서 다시 접속 토큰을 받을 수 있었다.
+- **서버:** 로그아웃은 갱신 쿠키만으로 처리한다(접속 토큰이 만료돼도 가능). 저장된 해시가 그 쿠키의 것일 때만 `update` 한 문장으로 지우므로, 체험 계정에서 옛 쿠키의 로그아웃이 다른 사람의 로그인을 끊지 않는다. 쿠키가 없는 요청(다른 사이트의 폼 등)은 무시하고, 폐기가 실패하면 쿠키를 남겨 다시 시도할 수 있게 한다. 토큰 갱신은 회원 행을 잠그고 읽으며, DB 장애를 401로 바꾸지 않는다.
+- **화면:** 누르면 바로 로그인 정보를 지우고 로그인 화면으로 간다. 서버 처리는 갱신과 같은 잠금으로 순서를 맞춰, 갱신 도중 로그아웃해도 다시 로그인되지 않는다. 서버 처리가 실패하면 로그인 화면에 안내와 "로그아웃 다시 시도" 버튼이 나온다. 다른 탭도 로그인 화면으로 이동한다.
+- **50장 보완:** 갱신이 401로 거절될 때만 만료로 처리한다. 네트워크 끊김이나 서버 오류면 로그인을 유지하고 30초 뒤 다시 갱신한다.
+- **남은 한계:** 이미 발급된 접속 토큰은 서버에 저장하지 않으므로 최대 1시간 동안 유효하다. 갱신 토큰은 회원마다 하나만 저장한다.
+- **확인:** 서버 시험 15개, 화면 시험 19개, 변경 파일 ESLint 통과. 임시 계정으로 로그인 → 로그아웃 204 → 쿠키 삭제·DB 해시 삭제 → 옛 쿠키 갱신 401을 확인하고 계정을 지웠다. WSL 사이트에서 실패 안내와 다시 시도 버튼도 확인했다. WSL 백업 `/home/magnoria/deploy-20261223_200734`.
+- **배포 상태:** WSL과 Vercel 모두 최종본이다(같은 js `index-DKwhYxQs.js`). 배포 뒤 확인에서, 서버가 즉시 실패하면 로그인 화면이 안내를 놓치는 결함을 찾아 `useSyncExternalStore`로 고치고 다시 배포했다.
+- 변경 파일: `UserController.java`, `RefreshTokenService.java`, `UserRepository.java`, `SecurityConfig.java`, `LogoutFlowTests.java`, `auth.js`, `Layout.jsx`, `LoginPage.jsx`, `DemoLoginButton.jsx`, `auth.test.js`.
