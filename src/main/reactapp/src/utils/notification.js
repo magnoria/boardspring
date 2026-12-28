@@ -6,6 +6,7 @@ const LABELS = {
     MEETUP_CHANGED: ['🔄', () => '일정의 날짜·시간이나 장소가 바뀌었습니다.'],
     MEETUP_CANCELED: ['🚫', () => '일정이 취소되었습니다.'],
     MEETUP_REMINDER: ['⏰', () => '하루 전 알림입니다.'],
+    SIGNUP_REQUEST: ['🙋', actor => `${actor}님이 가입을 신청했습니다. 승인하거나 거절해 주세요.`],
 }
 
 // 서버에 새 종류가 먼저 생겨도 화면이 깨지지 않게 기본 문구를 둔다

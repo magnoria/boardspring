@@ -292,3 +292,59 @@ test('logging out during a password change revokes afterwards and does not sign 
     assert.deepEqual(calls, ['password', 'logout'])
     assert.equal(values.has('token'), false)
 })
+
+const unreached = () => new Response('An error occurred with this application.\n\nDNS_HOSTNAME_NOT_FOUND', {
+    status: 502, headers: { 'x-vercel-error': 'DNS_HOSTNAME_NOT_FOUND' },
+})
+
+test('retries when the request never reached our server, including writes', async () => {
+    setup('current-token')
+    const methods = []
+    globalThis.fetch = async (_url, options) => {
+        methods.push(options.method)
+        return methods.length < 3 ? unreached() : Response.json({ ok: true })
+    }
+    assert.deepEqual(await apiFetch('/api/posts', { method: 'POST', body: '{}' }), { ok: true })
+    assert.deepEqual(methods, ['POST', 'POST', 'POST'])
+})
+
+test('gives up with a readable message, and never resends an ambiguous failure', async () => {
+    setup('current-token')
+    const message = '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    let calls = 0
+    globalThis.fetch = async () => { calls++; return unreached() }
+    await assert.rejects(apiFetch('/api/posts'), { message, status: 502 })
+    assert.equal(calls, 4)
+    calls = 0
+    globalThis.fetch = async () => { calls++; return new Response('<html>Bad Gateway</html>', { status: 502 }) }
+    await assert.rejects(apiFetch('/api/posts', { method: 'POST' }), { message, status: 502 })
+    assert.equal(calls, 1)
+})
+
+test('shows a readable reason instead of raw JSON or a browser error', async () => {
+    const values = setup()
+    values.clear()
+    const reply = (status, body) => { globalThis.fetch = async () => new Response(body, { status }) }
+    const raw = status => JSON.stringify({ timestamp: 'x', status, error: 'x', path: '/x' })
+    const messageOf = () => apiFetch('/api/x').then(() => assert.fail('must fail'), error => error.message)
+
+    reply(403, raw(403))
+    assert.match(await messageOf(), /^로그인이 필요합니다/)
+    values.set('token', 'x')
+    assert.match(await messageOf(), /권한이 없습니다/)
+    values.clear()
+    for (const [status, body] of [[400, raw(400)], [404, '{}'], [413, '<html>Too Large</html>'], [429, ''], [500, raw(500)], [502, raw(502)], [400, 'null']]) {
+        reply(status, body)
+        const message = await messageOf()
+        assert.match(message, /[가-힣]/)
+        assert.doesNotMatch(message, /[{<]/)
+    }
+    reply(429, JSON.stringify({ message: '3초 후 다시 시도하세요.' }))
+    assert.equal(await messageOf(), '3초 후 다시 시도하세요.')
+
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
+    await assert.rejects(apiFetch('/api/x'), { message: /^서버에 연결하지 못했습니다/, status: 0 })
+    const aborted = new DOMException('stop', 'AbortError')
+    globalThis.fetch = async () => { throw aborted }
+    await assert.rejects(apiFetch('/api/x'), error => error === aborted)
+})

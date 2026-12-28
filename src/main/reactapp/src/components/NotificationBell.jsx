@@ -34,9 +34,11 @@ export default function NotificationBell() {
         const check = () => { if (document.visibilityState === 'visible') refreshCount() }
         const timer = setInterval(check, POLL_MS)
         document.addEventListener('visibilitychange', check)
+        window.addEventListener('boardspring:notifications-changed', refreshCount)
         return () => {
             clearInterval(timer)
             document.removeEventListener('visibilitychange', check)
+            window.removeEventListener('boardspring:notifications-changed', refreshCount)
         }
     }, [refreshCount])
 

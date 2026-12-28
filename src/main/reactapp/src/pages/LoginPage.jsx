@@ -21,6 +21,7 @@ function LoginPage(){
     })
 
     const [message, setMessage] = useState('')
+    const [submitting, setSubmitting] = useState(false)
     // 로그인 만료로 이 화면에 왔으면 한 번만 안내 (새로고침하면 사라짐)
     const [expiredNotice] = useState(() => sessionStorage.getItem('sessionExpiredNotice') === 'true')
     useEffect(() => { sessionStorage.removeItem('sessionExpiredNotice') }, [])
@@ -43,6 +44,9 @@ function LoginPage(){
 
     const handleSubmit = async (e) => {
         e.preventDefault()
+        if (submitting) return
+        setSubmitting(true)
+        setMessage('')
         try {
             const data = await apiFetch('/api/users/login', {
                 method: 'POST',
@@ -55,9 +59,9 @@ function LoginPage(){
             navigate('/')
             window.location.reload()
         } catch (error) {
-            // 403 = 비밀번호는 맞지만 승인 대기·거절 → 서버 안내 문구 그대로
-            // 그 밖(400 등) = 이메일·비밀번호 틀림
-            setMessage(error.status === 403 ? error.message : '이메일 또는 비밀번호가 올바르지 않습니다.')
+            // 틀린 비밀번호, 승인 대기, 잠시 막힘, 서버 연결 실패를 구분할 수 있게 받은 안내를 그대로 보여 준다
+            setMessage(error.message)
+            setSubmitting(false)
         }
     }
     
@@ -74,13 +78,17 @@ function LoginPage(){
                 </div>
             )}
             <form onSubmit={handleSubmit} className="form">
-                <input name="email" placeholder="이메일" value={form.email} onChange={handleChange} />
-                <input name="password" type="password" placeholder="비밀번호" value={form.password} onChange={handleChange} />
-                <button type="submit" className="write-button">
-                    로그인
+                <label>이메일
+                    <input name="email" type="email" autoComplete="username" required value={form.email} onChange={handleChange} />
+                </label>
+                <label>비밀번호
+                    <input name="password" type="password" autoComplete="current-password" required value={form.password} onChange={handleChange} />
+                </label>
+                <button type="submit" className="write-button" disabled={submitting}>
+                    {submitting ? '로그인 중...' : '로그인'}
                 </button>
             </form>
-            {message && <p className="error">{message}</p>}
+            {message && <p className="error" role="alert">{message}</p>}
 
             <div className="demo-box">
                 <p>계정이 없어도 괜찮아요. 일반 회원 권한의 체험 계정으로 바로 둘러볼 수 있어요.</p>

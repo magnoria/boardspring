@@ -12,7 +12,10 @@ import com.sb.boardspring.dto.SignupResponse;
 import com.sb.boardspring.jwt.JwtUtil;
 import com.sb.boardspring.repository.UserRepository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,11 +23,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 @Service
 public class UserService {
 
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
     private static final int MIN_PASSWORD = 8;
+    private static final int MAX_NAME = 30;
+    private static final int MAX_EMAIL = 254;
+    private static final Pattern EMAIL = Pattern.compile("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -32,6 +42,7 @@ public class UserService {
     private final ActivityLogService activityLog;
     private final RefreshTokenService refreshTokens;
     private final LoginAttemptLimiter loginAttempts;
+    private final NotificationService notifications;
 
     // 포트폴리오 체험 계정 (DemoAccountInitializer 가 만들어 둠)
     @Value("${demo.enabled:true}")
@@ -41,31 +52,49 @@ public class UserService {
     private String demoEmail;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
-                       ActivityLogService activityLog, RefreshTokenService refreshTokens, LoginAttemptLimiter loginAttempts){
+                       ActivityLogService activityLog, RefreshTokenService refreshTokens, LoginAttemptLimiter loginAttempts,
+                       NotificationService notifications){
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
         this.activityLog = activityLog;
         this.refreshTokens = refreshTokens;
         this.loginAttempts = loginAttempts;
-
+        this.notifications = notifications;
     }
 
     //회원가입
     public SignupResponse signup(SignupRequest request){
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String name = request.getName() == null ? "" : request.getName().strip();
+        String email = normalizeEmail(request.getEmail());
+        if (name.isEmpty() || name.length() > MAX_NAME) {
+            throw new IllegalArgumentException("이름은 1~" + MAX_NAME + "자로 입력하세요.");
+        }
+        if (email.length() > MAX_EMAIL || !EMAIL.matcher(email).matches()) {
+            throw new IllegalArgumentException("이메일 주소를 확인하세요. 예: name@example.com");
+        }
+        checkNewPassword("비밀번호", request.getPassword());
+        if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("이미 존재하는 이메일입니다.");
         }
-            User user = new User(
-                    request.getName(),
-                    request.getEmail(),
-                    passwordEncoder.encode(request.getPassword())
-            );
+            User user = new User(name, email, passwordEncoder.encode(request.getPassword()));
 
             // 새 회원은 User 엔티티 기본값에 따라 PENDING(승인 대기) 상태로 저장됨
-            User saveUser = userRepository.save(user);
+            User saveUser;
+            try {
+                saveUser = userRepository.save(user);
+            } catch (DataIntegrityViolationException e) {
+                // 같은 이메일의 신청 두 개가 동시에 와서 위의 확인을 함께 통과한 경우
+                throw new IllegalArgumentException("이미 존재하는 이메일입니다.");
+            }
             activityLog.record(ActivityLogService.USER, "SIGNUP", saveUser.getId(), "USER", saveUser.getId(),
                     "가입 신청 " + saveUser.getEmail());
+            // 가입은 이미 저장됐으므로, 알림이 실패해도 신청한 사람에게 오류를 보이지 않는다
+            try {
+                notifications.signupRequested(saveUser);
+            } catch (RuntimeException e) {
+                log.warn("가입 신청 알림 저장 실패: 회원 {} ({})", saveUser.getId(), e.getMessage());
+            }
 
             return new SignupResponse(
                     saveUser.getId(),
@@ -74,6 +103,22 @@ public class UserService {
                     saveUser.getStatus().name(),
                     "가입 신청이 완료되었습니다. 관리자 승인 후 로그인할 수 있습니다."
             );
+    }
+
+    // 휴대폰 자판이 첫 글자를 대문자로 바꾸거나 빈칸이 붙어도 같은 이메일로 본다 (가입과 로그인이 같이 씀)
+    private static String normalizeEmail(String email) {
+        return email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    // 가입과 비밀번호 변경이 같은 규칙을 쓴다
+    private static void checkNewPassword(String label, String password) {
+        if (password == null || password.isBlank() || password.length() < MIN_PASSWORD) {
+            throw new IllegalArgumentException(label + "는 " + MIN_PASSWORD + "자 이상으로 입력하세요.");
+        }
+        // BCrypt 는 72바이트까지만 사용한다 (한글은 한 글자가 3바이트)
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException(label + "가 너무 깁니다. 영문 72자, 한글 24자 이하로 입력하세요.");
+        }
     }
 
     //로그인
@@ -95,19 +140,24 @@ public class UserService {
     }
 
     public LoginResponse login(LoginRequest request, String clientAddress) {
-        loginAttempts.check(request.getEmail(), clientAddress);
+        String email = normalizeEmail(request.getEmail());
+        // 이메일일 수 없는 긴 글자는 실패 기록에 쌓지 않고 바로 거절한다
+        if (email.length() > MAX_EMAIL) {
+            throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
+        }
+        loginAttempts.check(email, clientAddress);
         // 실패도 기록 (누가 남의 계정을 계속 시도하는지 관리자가 볼 수 있게). 비밀번호는 절대 기록하지 않음
-        User user = userRepository.findByEmail(request.getEmail()).orElse(null);
+        User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) {
-            loginAttempts.failed(request.getEmail(), clientAddress);
-            activityLog.recordAnonymous(ActivityLogService.USER, "LOGIN_FAIL", "없는 이메일: " + request.getEmail());
+            loginAttempts.failed(email, clientAddress);
+            activityLog.recordAnonymous(ActivityLogService.USER, "LOGIN_FAIL", "없는 이메일: " + email);
             throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
         }
 
         boolean isMatch = request.getPassword() != null && passwordEncoder.matches(request.getPassword(), user.getPassword());
 
         if (!isMatch) {
-            loginAttempts.failed(request.getEmail(), clientAddress);
+            loginAttempts.failed(email, clientAddress);
             activityLog.record(ActivityLogService.USER, "LOGIN_FAIL", user.getId(), "USER", user.getId(), "비밀번호 틀림");
             throw new IllegalArgumentException("이메일 또는 비밀번호가 올바르지 않습니다.");
 
@@ -124,7 +174,7 @@ public class UserService {
             throw new ForbiddenException("관리자 승인 대기 중입니다. 승인 후 로그인할 수 있습니다.");
         }
 
-        loginAttempts.succeeded(request.getEmail(), clientAddress);
+        loginAttempts.succeeded(email, clientAddress);
 
         String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
         RefreshTokenService.Pair pair = refreshTokens.issueForLogin(user, role);
@@ -156,13 +206,7 @@ public class UserService {
         }
         String current = request.currentPassword() == null ? "" : request.currentPassword();
         String next = request.newPassword() == null ? "" : request.newPassword();
-        if (next.isBlank() || next.length() < MIN_PASSWORD) {
-            throw new IllegalArgumentException("새 비밀번호는 " + MIN_PASSWORD + "자 이상으로 입력하세요.");
-        }
-        // BCrypt 는 72바이트까지만 사용한다 (한글은 한 글자가 3바이트)
-        if (next.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("새 비밀번호가 너무 깁니다. 영문 72자, 한글 24자 이하로 입력하세요.");
-        }
+        checkNewPassword("새 비밀번호", next);
 
         String attemptKey = "password-change:" + userId;   // 로그인 시도와 따로 센다
         loginAttempts.check(attemptKey, null);

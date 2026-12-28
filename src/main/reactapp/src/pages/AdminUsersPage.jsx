@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { apiFetch } from "../api/auth";
 
 // 관리자 화면: 가입 신청 목록을 보고 승인/거절
@@ -15,6 +16,7 @@ const FILTERS = [
 ]
 
 function AdminUsersPage() {
+    const { key: visit } = useLocation()   // 이 화면을 보는 중에 가입 신청 알림을 누르면 새로 읽는다
     const [filter, setFilter] = useState('PENDING')
     const [users, setUsers] = useState([])
     const [message, setMessage] = useState('')
@@ -34,7 +36,7 @@ function AdminUsersPage() {
 
     useEffect(() => {
         loadUsers(filter)
-    }, [filter])
+    }, [filter, visit])
 
     const changeStatus = async (user, action) => {
         const label = action === 'approve' ? '승인' : '거절'
@@ -43,6 +45,8 @@ function AdminUsersPage() {
         try {
             await apiFetch(`/api/admin/users/${user.id}/${action}`, { method: 'POST' })
             loadUsers(filter)
+            // 서버가 이 신청의 알림을 지웠으므로 알림 종의 숫자도 바로 맞춘다
+            window.dispatchEvent(new Event('boardspring:notifications-changed'))
         } catch (error) {
             setMessage(error.message)
         }

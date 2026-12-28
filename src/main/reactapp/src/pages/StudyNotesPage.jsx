@@ -67,7 +67,7 @@ function NoteEditor({ id, onSaved, onDenied }) {
         } catch (error) {
             if (error.status === 403) onDenied(true)
             else if (error.status === 401) setError('로그인 세션을 갱신하지 못했습니다. 다시 로그인해 주세요.')
-            else setError('저장하지 못했습니다. 입력한 내용을 확인한 뒤 다시 시도하세요.')
+            else setError(error.message)
         } finally {
             setSaving(false)
         }

@@ -20,6 +20,7 @@ import MyActivityPage from './pages/MyActivityPage'
 import BookmarksPage from './pages/BookmarksPage'
 import MemberNotesPage from './pages/MemberNotesPage'
 import SharedNotesPage from './pages/SharedNotesPage'
+import MeetupGate from './components/MeetupGate'
 import MeetupsPage from './pages/MeetupsPage'
 import MeetupFormPage from './pages/MeetupFormPage'
 import MeetupDetailPage from './pages/MeetupDetailPage'
@@ -51,10 +52,12 @@ function App(){
         <Route path="/me/notes" element={<MemberNotesPage />} />
         <Route path="/shared-notes" element={<SharedNotesPage />} />
         <Route path="/shared-notes/:id" element={<SharedNotesPage />} />
-        <Route path="/meetups" element={<MeetupsPage />} />
-        <Route path="/meetups/new" element={<MeetupFormPage key="new" />} />
-        <Route path="/meetups/:id" element={<MeetupDetailPage />} />
-        <Route path="/meetups/:id/edit" element={<MeetupFormPage key="edit" />} />
+        <Route element={<MeetupGate />}>
+          <Route path="/meetups" element={<MeetupsPage />} />
+          <Route path="/meetups/new" element={<MeetupFormPage key="new" />} />
+          <Route path="/meetups/:id" element={<MeetupDetailPage />} />
+          <Route path="/meetups/:id/edit" element={<MeetupFormPage key="edit" />} />
+        </Route>
         <Route path="/ocr" element={<OcrPage />} />
         <Route path="/about" element={<AboutPage />} />
       </Routes>

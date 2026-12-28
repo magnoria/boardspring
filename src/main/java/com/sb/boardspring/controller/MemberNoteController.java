@@ -25,10 +25,11 @@ public class MemberNoteController {
     private final MemberNoteRepository notes;
     private final UserRepository users;
 
-    public record Draft(@NotBlank @Size(max = 120) String title,
-                        @NotBlank @Size(max = 60) String topic,
-                        @NotBlank @Size(max = 50_000) String body,
-                        @Size(max = 12) List<@NotBlank @Size(max = 40) String> tags,
+    public record Draft(@NotBlank(message = "제목을 입력하세요.") @Size(max = 120, message = "제목은 120자까지 쓸 수 있습니다.") String title,
+                        @NotBlank(message = "주제를 입력하세요.") @Size(max = 60, message = "주제는 60자까지 쓸 수 있습니다.") String topic,
+                        @NotBlank(message = "내용을 입력하세요.") @Size(max = 50_000, message = "내용은 5만 자까지 쓸 수 있습니다.") String body,
+                        @Size(max = 12, message = "태그는 12개까지 넣을 수 있습니다.")
+            List<@NotBlank(message = "빈 태그는 넣을 수 없습니다.") @Size(max = 40, message = "태그 하나는 40자까지 쓸 수 있습니다.") String> tags,
                         LearningStatus learningStatus) {}
     public record Summary(Long id, String title, String topic, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus) {
         static Summary from(MemberNote n) { return new Summary(n.getId(), n.getTitle(), n.getTopic(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus()); }

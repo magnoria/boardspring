@@ -1,6 +1,7 @@
 package com.sb.boardspring.service;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -22,7 +23,7 @@ public class LoginAttemptLimiter {
         if (state != null && state.blockedUntil > now) {
             long seconds = Math.max(1, (state.blockedUntil - now + 999) / 1000);
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "로그인 시도가 너무 많습니다. " + seconds + "초 후 다시 시도하세요.");
+                    "비밀번호를 여러 번 틀렸습니다. " + seconds + "초 후 다시 시도하세요.");
         }
     }
 
@@ -40,6 +41,16 @@ public class LoginAttemptLimiter {
     public void succeeded(String email, String clientAddress) {
         states.remove(key(email, clientAddress));
     }
+
+    // 시간이 지난 기록을 지운다 → 없는 이메일로 계속 시도해도 메모리에 쌓이지 않게
+    @Scheduled(fixedDelay = 30_000L)
+    void cleanExpired() { cleanExpired(System.currentTimeMillis()); }
+
+    void cleanExpired(long now) {
+        states.values().removeIf(state -> state.blockedUntil <= now && now - state.windowStarted >= WINDOW_MS);
+    }
+
+    int size() { return states.size(); }
 
     private String key(String email, String address) {
         String normalizedEmail = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);

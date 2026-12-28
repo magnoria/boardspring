@@ -20,6 +20,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @EntityGraph(attributePaths = "user")
     Page<Post> findByContentContainingIgnoreCase(String content, Pageable pageable);
     @EntityGraph(attributePaths = "user")
+    Page<Post> findByTitleContainingIgnoreCase(String title, Pageable pageable);
+    @EntityGraph(attributePaths = "user")
     java.util.List<Post> findByIdIn(java.util.Collection<Long> ids);
 
     // 여러 명이 동시에 봐도 빠지지 않게 DB 에서 바로 1을 더한다

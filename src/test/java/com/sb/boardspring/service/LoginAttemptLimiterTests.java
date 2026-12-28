@@ -30,4 +30,17 @@ class LoginAttemptLimiterTests {
         assertThrows(ResponseStatusException.class,
                 () -> limiter.check("other@example.com", "192.0.2.1"));
     }
+
+    @Test
+    void forgetsOldFailuresButKeepsActiveBlocks() {
+        LoginAttemptLimiter limiter = new LoginAttemptLimiter();
+        for (int i = 0; i < 5; i++) limiter.failed("blocked@example.com", "192.0.2.1");
+        limiter.failed("once@example.com", "192.0.2.1");
+
+        limiter.cleanExpired(System.currentTimeMillis());
+        assertEquals(2, limiter.size());
+        assertThrows(ResponseStatusException.class, () -> limiter.check("blocked@example.com", "192.0.2.1"));
+        limiter.cleanExpired(System.currentTimeMillis() + 15_001);
+        assertEquals(0, limiter.size());
+    }
 }

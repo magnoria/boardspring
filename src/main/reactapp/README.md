@@ -1,108 +1,17 @@
-# 📌 프로젝트 소개
+# magnoria 게시판 화면
 
-JWT 기반 인증을 적용한 게시판 REST API 프로젝트입니다.  
-회원가입 및 로그인 기능을 통해 발급된 토큰을 기반으로 사용자 인증을 수행하며, 게시글 CRUD 기능과 작성자 권한 검증을 구현했습니다.
+React 19와 Vite로 만든 화면입니다. 프로젝트 설명은 [저장소 첫 화면의 README](../../../README.md)에 있습니다.
 
-Laravel에서 구현했던 백엔드 구조를 Spring Boot로 재구성하면서  
-Controller-Service-Repository 계층 구조와 인증 흐름을 이해하는 것을 목표로 진행했습니다.
+```text
+src/pages        화면
+src/components   여러 화면이 함께 쓰는 부품
+src/api          서버 요청, 로그인 유지
+src/utils        날짜, 임시저장 같은 계산
+test             자동 시험 (node --test)
+```
 
----
-
-# 🛠️ 사용 기술
-
-## 🔙 Back-End
-- Java
-- Spring Boot
-- Spring Security
-- JPA (Hibernate)
-
-## 🗄️ Database
-- MySQL
-
-## 🔐 Authentication
-- JWT (JSON Web Token)
-
-## 🧰 Tools
-- IntelliJ
-- Postman
-- Git / GitHub
-
----
-
-# 📂 주요 기능
-
-## 👤 사용자 기능
-- 회원가입
-- 로그인 (JWT 토큰 발급)
-
----
-
-## 📝 게시글 기능
-- 게시글 작성
-- 게시글 목록 조회
-- 게시글 상세 조회
-- 게시글 수정
-- 게시글 삭제
-
----
-
-## 🔐 인증 및 권한 처리
-- 로그인 성공 시 JWT 토큰 발급
-- 요청 시 Authorization 헤더에 토큰 포함
-- 토큰 검증을 통해 사용자 인증
-- 게시글 작성자만 수정/삭제 가능
-
----
-
-# 🧠 주요 구현 내용
-
-## 1️⃣ 계층 구조 분리
-
-Controller → Service → Repository → DB
-
-- Controller: 요청/응답 처리  
-- Service: 비즈니스 로직 처리  
-- Repository: DB 접근  
-
----
-
-## 2️⃣ DTO 사용
-
-- 요청(Request) / 응답(Response) 분리
-- Entity 직접 노출 방지
-- API 응답 구조 관리
-
----
-
-## 3️⃣ JWT 인증 흐름
-로그인 요청 → 사용자 검증 → JWT 발급
-→ 요청 시 토큰 포함 → 필터에서 검증 → 사용자 정보 추출
-
-
----
-
-## 4️⃣ 권한 검증
-
-- 토큰에서 사용자 ID 추출
-- 게시글 작성자와 비교
-- 본인 글만 수정/삭제 가능
-
----
-
-# 🔄 API 예시
-
-## 🔑 로그인
-POST /api/users/login
-```json
-{
-  "email": "test@example.com",
-  "password": "1234"
-}
-
-POST /api/posts
-Authorization: Bearer {token}
-{
-  "title": "제목",
-  "content": "내용"
-}
-
+```powershell
+npm ci
+$env:VITE_API_BASE_URL = 'http://localhost:8080'
+npm run dev
+```

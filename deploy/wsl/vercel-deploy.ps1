@@ -29,10 +29,16 @@ $stage = "$env:USERPROFILE\vercel-deploy\boardspring-wsl"
 
 if (-not (Test-Path "$dist\index.html")) { throw "dist 가 없습니다. 먼저 build.ps1 을 실행하세요." }
 
+# 터널 주소 감시(tunnel-watch.ps1)가 같은 폴더를 동시에 배포하지 않게 한다 (이 창이 끝나면 저절로 풀림)
+$mutex = New-Object Threading.Mutex($false, 'Local\boardspring-vercel-deploy')
+try { $mine = $mutex.WaitOne([TimeSpan]::FromMinutes(5)) } catch [Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) { throw "자동 배포가 아직 끝나지 않았습니다. 잠시 뒤 다시 실행하세요." }
+try {
+
 Write-Host "== 1) 터널 주소 읽기"
 # WSL 이 꺼져 있었다면 이 명령으로 켜지면서 터널도 새로 시작됨 → 새 주소가 나올 때까지 기다림
 $tunnel = "$(wsl.exe -d Ubuntu -u root -- boardspring-tunnel-url --wait)".Trim()
-if ($LASTEXITCODE -ne 0 -or $tunnel -notmatch '^https://') { throw "터널 주소를 못 찾았습니다. WSL 에서 systemctl status boardspring-tunnel 확인" }
+if ($LASTEXITCODE -ne 0 -or $tunnel -notmatch '^https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com$') { throw "터널 주소를 못 찾았습니다. WSL 에서 systemctl status boardspring-tunnel 확인" }
 Write-Host "   $tunnel"
 
 Write-Host "== 2) 배포 폴더 준비: $stage"
@@ -46,6 +52,8 @@ $inRepo = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = 'Stop'
 if ($inRepo) { throw "배포 폴더가 git 저장소 안에 있습니다. 저장소 밖으로 옮기세요: $stage" }
 # .vercel (어느 프로젝트에 연결됐는지 기록) 은 남기고 나머지만 새로 채움
+# vercel.json 을 맨 먼저 지우고 맨 나중에 쓴다 → 중간에 멈추면 이 파일이 없어서, 감시 스크립트가 덜 채워진 폴더를 배포하지 않는다
+if (Test-Path "$stage\vercel.json") { Remove-Item "$stage\vercel.json" -Force }
 Get-ChildItem $stage -Force | Where-Object Name -ne '.vercel' | Remove-Item -Recurse -Force
 Copy-Item "$dist\*" $stage -Recurse
 
@@ -68,6 +76,11 @@ Write-Host "== 4) Vercel 배포 (production)"
 # --cwd 로 배포 폴더 안에서 실행 → 이 폴더만 프로젝트로 인식
 npx --yes vercel@latest deploy --cwd $stage --prod --yes
 if ($LASTEXITCODE -ne 0) { throw "Vercel 배포 실패" }
+# 감시 스크립트가 같은 주소를 또 배포하지 않게, 배포에 성공한 주소를 적어 둔다
+$watch = "$env:USERPROFILE\vercel-deploy\boardspring-tunnel"
+New-Item -ItemType Directory -Force $watch | Out-Null
+[IO.File]::WriteAllText("$watch\deployed-url.txt", $tunnel, (New-Object Text.UTF8Encoding($false)))
+Remove-Item "$watch\failures.json" -ErrorAction SilentlyContinue
 
 Write-Host "== 5) 자체 점검"
 Start-Sleep -Seconds 3
@@ -93,3 +106,5 @@ if ($leak) {
 }
 Write-Host "   저장소 파일 노출 없음 (정상)"
 Write-Host "완료: $site"
+
+} finally { $mutex.ReleaseMutex(); $mutex.Dispose() }

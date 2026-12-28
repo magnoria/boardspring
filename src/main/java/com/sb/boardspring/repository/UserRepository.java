@@ -1,6 +1,7 @@
 package com.sb.boardspring.repository;
 
 import com.sb.boardspring.entity.User;
+import com.sb.boardspring.entity.UserRole;
 import com.sb.boardspring.entity.UserStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -28,6 +29,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     // 관리자 화면: 상태별 목록 (오래된 신청부터)
     List<User> findByStatusOrderByIdAsc(UserStatus status);
+
+    // 가입 신청 알림을 받을 관리자
+    List<User> findByRoleAndStatus(UserRole role, UserStatus status);
 
     // 관리자 화면: 전체 목록 (최근 가입부터)
     List<User> findAllByOrderByIdDesc();

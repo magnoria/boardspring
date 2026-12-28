@@ -116,8 +116,10 @@ public class PostService {
             posts = postRepository.findByUser_NameContainingIgnoreCase(term, pageable);
         } else if ("content".equals(searchType)) {
             posts = postRepository.findByContentContainingIgnoreCase(term, pageable);
+        } else if ("title".equals(searchType)) {
+            posts = postRepository.findByTitleContainingIgnoreCase(term, pageable);
         } else {
-            throw new IllegalArgumentException("검색 대상은 작성자 이름 또는 본문이어야 합니다.");
+            throw new IllegalArgumentException("검색 대상은 작성자 이름, 제목 또는 본문이어야 합니다.");
         }
 
         // 목록에는 댓글 수와 반응 수도 함께. 둘 다 한 쪽의 글 id 로 한 번에 셈

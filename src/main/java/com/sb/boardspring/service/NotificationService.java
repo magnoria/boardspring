@@ -6,7 +6,10 @@ import com.sb.boardspring.entity.Notification;
 import com.sb.boardspring.entity.NotificationType;
 import com.sb.boardspring.entity.Post;
 import com.sb.boardspring.entity.User;
+import com.sb.boardspring.entity.UserRole;
+import com.sb.boardspring.entity.UserStatus;
 import com.sb.boardspring.repository.NotificationRepository;
+import com.sb.boardspring.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -24,6 +27,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class NotificationService {
     private final NotificationRepository notifications;
+    private final UserRepository users;
 
     private static final List<NotificationType> MEETUP_TYPES = List.of(NotificationType.MEETUP_CREATED,
             NotificationType.MEETUP_CHANGED, NotificationType.MEETUP_REMINDER);
@@ -37,6 +41,7 @@ public class NotificationService {
                 case SHARED_NOTE_COMMENT -> "/shared-notes/" + n.getTargetId();
                 case MEETUP_CREATED, MEETUP_CHANGED, MEETUP_REMINDER -> "/meetups/" + n.getTargetId();
                 case MEETUP_CANCELED -> "/meetups";   // 일정이 없어졌으므로 목록으로
+                case SIGNUP_REQUEST -> "/admin/users";
             };
             return new Detail(n.getId(), n.getType(), n.getActorName(), n.getDetail(), n.getTargetId(),
                     path, n.getCreatedAt(), n.getReadAt());
@@ -90,6 +95,18 @@ public class NotificationService {
     void meetupReminder(Meetup meetup, User recipient) {
         notifications.save(new Notification(recipient, NotificationType.MEETUP_REMINDER, meetup.getId(), meetup.getId(),
                 nameOf(meetup.getCreator()), describe(meetup)));
+    }
+
+    // 가입 신청을 관리자 모두에게 알린다
+    @Transactional
+    public void signupRequested(User applicant) {
+        users.findByRoleAndStatus(UserRole.ADMIN, UserStatus.APPROVED).forEach(admin ->
+                save(admin, NotificationType.SIGNUP_REQUEST, applicant.getId(), applicant.getId(), applicant, null));
+    }
+
+    // 승인·거절을 마친 신청은 더 볼 일이 없으므로 모든 관리자의 알림에서 지운다
+    public void signupHandled(Long applicantId) {
+        notifications.deleteBySource(NotificationType.SIGNUP_REQUEST, applicantId);
     }
 
     private void saveForMeetup(Meetup meetup, NotificationType type, User actor, Collection<User> recipients) {

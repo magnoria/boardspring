@@ -9,6 +9,22 @@ let refreshPromise = null
 let refreshTimer = null
 let logoutPromise = null
 
+const UNREACHABLE_MESSAGE = '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+const UNREACHED_RETRY_MS = [300, 800, 1500]
+
+// 터널 주소가 바뀐 직후에는 Vercel 이 새 주소를 가끔 찾지 못한다(DNS_HOSTNAME_NOT_FOUND).
+// 요청이 우리 서버에 닿기 전에 난 오류라서, 글쓰기도 두 번 저장될 걱정 없이 다시 보낼 수 있다.
+// 서버에 닿았을 수도 있는 다른 오류(502·504 등)는 다시 보내지 않는다
+export async function sendRequest(url, options) {
+    let response = await fetch(url, options)
+    for (const delay of UNREACHED_RETRY_MS) {
+        if (response.headers?.get('x-vercel-error') !== 'DNS_HOSTNAME_NOT_FOUND') break
+        await new Promise(resolve => setTimeout(resolve, delay))
+        response = await fetch(url, options)
+    }
+    return response
+}
+
 export const SESSION_EXPIRED_MESSAGE = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
 const SESSION_KEYS = ['token', 'userId', 'userName', 'email', 'role']
 
@@ -38,7 +54,7 @@ export async function changePassword(currentPassword, newPassword) {
     const send = async () => {
         const token = localStorage.getItem('token')
         if (!token) throw Object.assign(new Error(SESSION_EXPIRED_MESSAGE), { status: 401 })
-        const response = await fetch(`${BASE_URL}/api/users/password`, {
+        const response = await sendRequest(`${BASE_URL}/api/users/password`, {
             method: 'PUT',
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ currentPassword, newPassword }),
@@ -105,7 +121,7 @@ export function logout() {
 
 async function revokeOnServer() {
     const revoke = async () => {
-        const response = await fetch(`${BASE_URL}/api/users/logout`, {
+        const response = await sendRequest(`${BASE_URL}/api/users/logout`, {
             method: 'POST',
             credentials: 'include',
             signal: AbortSignal.timeout(5000),
@@ -205,7 +221,7 @@ function refreshAccessToken(expectedToken = localStorage.getItem('token')) {
         }
         const issueRefresh = async () => {
             assertLoggedIn()
-            const response = await fetch(`${BASE_URL}/api/users/refresh`, {
+            const response = await sendRequest(`${BASE_URL}/api/users/refresh`, {
                 method: 'POST',
                 credentials: 'include',
                 signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
@@ -250,10 +266,14 @@ export async function apiFetchResponse(url, options = {}) {
     // 로그아웃이 끝나기 전에 새로 로그인하면, 늦게 온 로그아웃 응답이 새 쿠키를 지운다 → 끝날 때까지 기다린다
     if (logoutPromise) await logoutPromise
     const token = localStorage.getItem('token')
-    const request = accessToken => fetch(`${BASE_URL}${url}`, {
+    const request = accessToken => sendRequest(`${BASE_URL}${url}`, {
         ...options,
         headers: requestHeaders(options, accessToken),
         credentials: 'include',
+    }).catch(error => {
+        // 인터넷이 끊기면 브라우저마다 다른 영어 문구(Failed to fetch 등)가 나온다. 화면을 떠나 취소한 요청은 그대로 둔다
+        if (!(error instanceof TypeError)) throw error
+        throw Object.assign(new Error(UNREACHABLE_MESSAGE, { cause: error }), { status: 0 })
     })
 
     let response = await request(token)
@@ -269,7 +289,7 @@ export async function apiFetchResponse(url, options = {}) {
             if (latestToken && latestToken !== token) response = await request(latestToken)
             // 갱신 서버에 잠시 닿지 못한 것뿐이면 로그인을 지우지 않는다
             else if (latestToken && error.status !== 401) {
-                throw Object.assign(new Error('서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'), { status: error.status ?? 0 })
+                throw Object.assign(new Error(UNREACHABLE_MESSAGE), { status: error.status ?? 0 })
             }
         }
     }
@@ -278,15 +298,27 @@ export async function apiFetchResponse(url, options = {}) {
     return response
 }
 
+// 서버가 이유를 적어 보내지 않았을 때 보여 줄 안내
+function defaultMessage(status) {
+    if (status === 401 || (status === 403 && !localStorage.getItem('token'))) return '로그인이 필요합니다. 로그인한 뒤 다시 이용해 주세요.'
+    if (status === 403) return '이 기능을 쓸 권한이 없습니다.'
+    if (status === 404) return '찾을 수 없습니다. 지워졌거나 주소가 바뀌었을 수 있습니다.'
+    if (status === 413) return '보내려는 내용이나 파일이 너무 큽니다.'
+    if (status === 429) return '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
+    if (status >= 502) return UNREACHABLE_MESSAGE
+    if (status >= 500) return '서버에서 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.'
+    return '요청을 처리하지 못했습니다. 입력한 내용을 확인해 주세요.'
+}
+
 async function failure(response) {
-    const text = await response.text()
-    let message = text
+    let message
     try {
-        message = JSON.parse(text).message || text
+        message = JSON.parse(await response.text()).message
     } catch {
-        // Use the server response as-is when it is not JSON.
+        // JSON 이 아니면 중간 단계(Vercel·Cloudflare·nginx)의 영어 오류 화면이므로 보여 주지 않는다
     }
-    return Object.assign(new Error(message || '요청 실패'), { status: response.status })
+    if (typeof message !== 'string' || !message) message = defaultMessage(response.status)
+    return Object.assign(new Error(message), { status: response.status })
 }
 
 export async function apiFetch(url, options = {}) {

@@ -85,6 +85,7 @@ function PostListPage() {
         <label htmlFor="post-search-type">검색 대상</label>
         <select id="post-search-type" value={searchType} onChange={(event) => setSearchType(event.target.value)}>
           <option value="author">작성자 이름</option>
+          <option value="title">글 제목</option>
           <option value="content">글 내용</option>
         </select>
         <label className="post-search-input" htmlFor="post-search-keyword">검색어</label>

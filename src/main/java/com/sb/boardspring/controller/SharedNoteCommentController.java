@@ -30,7 +30,7 @@ public class SharedNoteCommentController {
     private final UserRepository users;
     private final NotificationService notifications;
 
-    public record Draft(@NotBlank @Size(max = 1000) String content) {}
+    public record Draft(@NotBlank(message = "댓글 내용을 입력하세요.") @Size(max = 1000, message = "댓글은 1000자까지 쓸 수 있습니다.") String content) {}
     public record Detail(Long id, Long authorId, String author, String content, Instant createdAt) {
         static Detail from(MemberNoteComment comment) {
             return new Detail(comment.getId(), comment.getAuthor().getId(), comment.getAuthor().getName(),

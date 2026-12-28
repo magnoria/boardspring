@@ -92,3 +92,9 @@
   .calendar-item { width: 7px; height: 7px; padding: 0; border-radius: 50%; background: #a78bff; font-size: 0; }
   .calendar-item.going { background: #00d6ba; }
 }
+
+/* 체험 계정에게 보여 주는 안내 (MeetupGate) */
+.meetup-demo p { line-height: 1.7; }
+.meetup-demo figure { margin: 1.25rem 0; }
+.meetup-demo img { display: block; width: 100%; max-width: 798px; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.meetup-demo figcaption { margin-top: .5rem; color: var(--text-soft); }

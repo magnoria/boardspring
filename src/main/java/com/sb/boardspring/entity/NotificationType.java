@@ -7,5 +7,6 @@ public enum NotificationType {
     MEETUP_CREATED,
     MEETUP_CHANGED,
     MEETUP_CANCELED,
-    MEETUP_REMINDER
+    MEETUP_REMINDER,
+    SIGNUP_REQUEST
 }

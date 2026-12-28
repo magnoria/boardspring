@@ -3,7 +3,7 @@ import test from 'node:test'
 import { describeNotification, timeAgo } from '../src/utils/notification.js'
 
 test('describes every kind and falls back for an unknown one', () => {
-    for (const type of ['POST_COMMENT', 'SHARED_NOTE_COMMENT', 'MEETUP_CREATED']) {
+    for (const type of ['POST_COMMENT', 'SHARED_NOTE_COMMENT', 'MEETUP_CREATED', 'SIGNUP_REQUEST']) {
         assert.match(describeNotification({ type, actorName: '민지' }).text, /^민지님이 /)
     }
     assert.equal(describeNotification({ type: 'MEETUP_CANCELED' }).text, '일정이 취소되었습니다.')

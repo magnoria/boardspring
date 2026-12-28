@@ -35,6 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/wsl/deploy-all.ps1 -S
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy/wsl/vercel-deploy.ps1
 ```
 
+- 터널 주소가 바뀌면 Windows 작업 `boardspring-tunnel-watch` 가 5분 안에 Vercel 에 저절로 다시 배포한다 (README 61장). `deploy/wsl/tunnel-watch.ps1` 을 고치면 `tunnel-watch-install.ps1` 을 다시 실행한다.
 - 배포 스크립트는 WSL 에 백업(`/home/magnoria/deploy-<시각>`)을 만들고 md5 비교, API 200·사이트 200 을 확인한다.
 - **Codex 주의:** `wsl.exe` 는 Windows 샌드박스 안에서 `Wsl/E_ACCESSDENIED` 로 막힌다. `~/.codex/config.toml` 을 `sandbox_mode = "danger-full-access"` 로 바꿔 두었다 (2026-12-19). 새 대화에서만 적용된다.
 - **Vercel CLI 로그인이 풀려 있음 (2026-12-18~).** `vercel-deploy.ps1` 이 `No existing credentials found` 로 실패한다. 사용자가 `npx vercel@latest login` 을 한 번 해야 한다.
@@ -52,7 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/wsl/vercel-deploy.ps1
 1. (완료 12-19 15:13) WSL 재배포, 로그인 응답에 refreshToken 없음·refresh 200 확인.
 2. (완료 12-19) Vercel 배포, js 해시 일치·/api 200 확인. Vercel CLI 로그인 다시 됨.
 3. Codex 작업(노트·북마크·리프레시 토큰 등)은 README·노션에 아직 없음 → 15부로 적기.
-4. WSL DB 에 Codex 가 남긴 임시 계정 id 53, 55 가 있음 → 사용자 확인 후 정리.
+4. WSL DB 에 Codex 가 남긴 임시 계정 id 53, 55 가 있음 → 사용자가 남겨 두기로 함 (2026-12-29). 지우지 않는다.
 5. 알려진 약점: 로그인 제한의 IP 는 `getRemoteAddr()` 라 nginx 뒤에서는 모두 127.0.0.1 로 보임. 기존 eslint 오류 3개(PostListPage 등, 이번 변경과 무관).
 
 ## 5. 시험 방법 메모
@@ -60,4 +61,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/wsl/vercel-deploy.ps1
 - 임시 계정: `POST /api/users/signup` → DB 에서 `status='APPROVED'`(관리자 시험이면 `role='ADMIN'`) → `POST /api/users/login` 으로 토큰.
 - DB 조회: `wsl.exe -d Ubuntu -u root -- sudo -u postgres psql -d boardspring -tAc "<SQL>"`
 - WSL 안 사이트: `http://localhost` (nginx → API 8080).
-- 끝나면: 임시 계정의 글·댓글·반응·활동 기록·계정 삭제, 브라우저 localStorage 비우기. 남아야 하는 회원은 id 5, 12 뿐.
+- 끝나면: 임시 계정의 글·댓글·반응·활동 기록·계정 삭제, 브라우저 localStorage 비우기. 자기가 만든 임시 계정만 지운다. id 5, 12, 53, 55, 75 는 지우지 않는다 (75 는 2026-12-24 에 가입한 회원).

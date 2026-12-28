@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import DemoLoginButton from '../components/DemoLoginButton'
+import { sendRequest } from '../api/auth'
 
 // 프로젝트 소개 (/about) — 포트폴리오용
 //  내용을 바꾸려면 아래 배열(STACK, FLOW, FEATURES, OPS, TROUBLES)만 고치면 됨
@@ -24,64 +25,88 @@ const FLOW = [
 
 const FEATURES = [
     {
-        icon: '🔐', title: 'JWT 로그인 · 권한',
-        desc: '로그인하면 JWT 를 발급하고, 토큰 안의 role 로 일반 회원과 관리자를 나눕니다. 관리자 API(/api/admin/**)는 Spring Security 가 ROLE_ADMIN 만 통과시킵니다.',
+        icon: '🔐', title: '로그인과 권한',
+        desc: '접속 토큰은 1시간만 쓰고, 갱신 토큰은 자바스크립트가 읽을 수 없는 쿠키로 주고받습니다. DB 에는 해시만 저장하고 쓸 때마다 새것으로 바꿉니다. 관리자 API 는 서버가 역할을 확인해 막습니다.',
     },
     {
-        icon: '✅', title: '가입 관리자 승인',
-        desc: '아무나 가입해서 바로 쓰지 못하도록, 새 회원은 승인 대기(PENDING) 상태로 시작합니다. 관리자가 회원 관리 화면에서 승인·거절합니다.',
+        icon: '✅', title: '가입 승인과 알림',
+        desc: '새 회원은 승인 대기로 시작합니다. 신청이 오면 관리자의 알림 종에 뜨고, 승인하거나 거절하면 사라집니다. 이름, 이메일, 비밀번호 규칙은 서버가 검사합니다.',
     },
     {
-        icon: '📌', title: '공지 관리',
-        desc: '공지는 DB 에 저장되고 목록 맨 위에 고정됩니다. 읽기는 누구나, 작성·수정·삭제는 관리자만 — 버튼을 숨기는 것과 별개로 서버가 403 으로 막습니다.',
+        icon: '📋', title: '게시판',
+        desc: '제목, 내용, 작성자로 검색하고 10개씩 나눠 봅니다. 답글, 반응 버튼, 인기글, 조회수, 북마크가 있고, 쓰던 글은 브라우저에 자동으로 임시저장됩니다.',
     },
     {
-        icon: '✍️', title: '글쓰기 경험',
-        desc: '하나의 글쓰기 컴포넌트를 글 작성·수정·공지에 함께 씁니다. 미리보기, 자동 높이, Ctrl+Enter 등록, 중복 등록 방지, 나가기 확인을 넣었습니다.',
+        icon: '📅', title: '일정과 기록',
+        desc: '날짜와 장소를 정해 일정을 올리고 참석 여부를 받습니다. 날짜가 지나면 사진과 후기를 남기는 기록이 됩니다. 예약 작업 없이 볼 때 날짜로 계산하므로 서버가 꺼져 있던 날이 있어도 틀리지 않습니다.',
+    },
+    {
+        icon: '🔔', title: '알림',
+        desc: '댓글, 답글, 새 일정, 일정 변경과 취소, 하루 전 안내를 모아 보여 줍니다. 댓글과 알림을 한 트랜잭션으로 저장해 한쪽만 남는 일을 막고, DB 제약으로 중복 알림을 막았습니다.',
+    },
+    {
+        icon: '📚', title: '학습노트',
+        desc: '개인 노트를 쓰고 태그와 본문으로 찾습니다. 고른 노트만 공유할 수 있고, 남의 비공개 노트는 있는지조차 알 수 없도록 404 로 응답합니다.',
+    },
+    {
+        icon: '🔎', title: '사진 글자 추출',
+        desc: '사진 속 글자를 한 줄씩 목록으로 만듭니다. 사진은 서버로 보내지 않고 브라우저 안에서만 읽습니다.',
+    },
+    {
+        icon: '🩺', title: '서버 상태와 활동 기록',
+        desc: 'API, DB, 디스크, 백업, 서비스 상태를 관리자 화면 하나에서 봅니다. 서버 계정의 권한을 넓히지 않고 읽기 전용 명령으로만 확인합니다.',
     },
     {
         icon: '📱', title: '반응형 화면',
-        desc: '휴대폰에서는 표가 카드로 바뀌고 메뉴바가 위쪽 막대가 됩니다. 375px 부터 2560px 까지 가로 스크롤 없이 확인했습니다.',
-    },
-    {
-        icon: '🦊', title: '페이지네이션 · 배너',
-        desc: '게시글은 서버에서 10개씩 나눠 받고(Pageable), 상단 배너는 시간대 인사와 직접 쓰는 캐릭터로 꾸몄습니다.',
+        desc: '휴대폰에서는 표가 카드로, 왼쪽 메뉴가 위쪽 막대로 바뀝니다. 기기에서 "움직임 줄이기"를 켜면 배경 움직임도 멈춥니다.',
     },
 ]
 
 // 회사 서버 운영 방식을 따라 한 부분
 const OPS = [
+    { step: 'SQL', desc: 'DB 가 바뀌면 SQL 파일을 가장 먼저 직접 실행' },
     { step: '백업', desc: '배포 전에 지금 서버 파일을 날짜 폴더로 복사' },
     { step: '전송 확인', desc: '올린 jar 의 md5 를 PC 와 서버에서 비교' },
-    { step: 'SQL', desc: 'DB 변경은 SQL 파일로 API 보다 먼저' },
     { step: 'API 교체', desc: 'systemd 재시작 후 응답 200 확인' },
     { step: '화면', desc: 'js·css 먼저, index.html 은 맨 마지막' },
 ]
 
 const TROUBLES = [
     {
-        title: '배포할 때마다 API 연결이 끊김',
-        problem: 'Vercel 에서 DNS_HOSTNAME_NOT_FOUND. 터널 주소가 예전 것으로 남아 있었습니다.',
-        cause: '아무도 안 쓰면 WSL 이 저절로 꺼지고, 다시 켜질 때 임시 터널 주소가 바뀌었습니다.',
-        fix: '.wslconfig 로 자동 종료를 끄고, 배포 스크립트가 지금 터널 주소를 기다렸다 읽도록 고쳤습니다.',
+        title: '터널 주소가 바뀌면 사이트가 끊김',
+        problem: 'Vercel 에서 DNS_HOSTNAME_NOT_FOUND 가 나오고 데이터를 불러오지 못했습니다.',
+        cause: '무료 터널은 다시 켜질 때마다 주소가 바뀌는데, Vercel 은 배포할 때 적은 옛 주소로 계속 요청을 보냈습니다.',
+        fix: '5분마다 실제 주소와 배포된 주소를 비교해, 다를 때만 다시 배포하게 했습니다. 시험에서 터널을 다시 켜자 2분 44초 만에 사이트가 다시 열리기 시작했습니다. 새 주소가 퍼지는 몇 분 동안의 실패는 화면이 다시 요청해 줄였습니다.',
+    },
+    {
+        title: '글 10개를 보는 데 DB 조회 23번',
+        problem: '글 목록을 한 번 열 때 DB 조회가 글 수에 비례해 늘었습니다.',
+        cause: '글마다 작성자와 댓글 수를 따로 조회했습니다. (N+1 문제)',
+        fix: '작성자는 함께 읽고 댓글 수는 한 번에 묶어 세어 23번을 4번으로 줄였습니다. 다시 늘어나면 실패하는 시험을 추가했습니다.',
+    },
+    {
+        title: '비밀번호를 바꿨는데 옛 비밀번호로 되돌아감',
+        problem: '비밀번호를 바꾸는 순간 다른 곳에서 로그인하면 바꾼 비밀번호가 사라질 수 있었습니다.',
+        cause: '로그인이 토큰을 저장하면서, 먼저 읽어 둔 옛 비밀번호까지 회원 정보 전체를 다시 저장했습니다.',
+        fix: '바뀐 열만 저장하고, 토큰을 내주기 전에 비밀번호가 그대로인지 다시 확인하게 했습니다. 두 요청이 겹치는 상황을 시험으로 남겼습니다.',
+    },
+    {
+        title: '로그아웃해도 다시 로그인될 수 있음',
+        problem: '로그아웃한 브라우저에 30일짜리 갱신 쿠키가 남아 새 접속 토큰을 받을 수 있었습니다.',
+        cause: '화면이 자기 저장소만 지우고 서버에는 알리지 않았습니다.',
+        fix: '서버의 토큰 해시와 쿠키를 함께 폐기합니다. 서버 처리가 실패하면 쿠키를 남겨 두고 다시 시도할 수 있게 안내합니다.',
     },
     {
         title: '정적 배포에 저장소 전체가 올라감',
         problem: '사이트가 404 인데, 저장소 파일들이 주소 그대로 열리고 있었습니다.',
         cause: '배포 폴더가 git 저장소 안에 있어서 배포 도구가 저장소 맨 위를 프로젝트로 잡았습니다.',
-        fix: '프로젝트를 일시정지해 노출부터 막고, 문제 배포를 지운 뒤 배포 폴더를 저장소 밖으로 옮겼습니다. 배포 후 저장소 파일이 열리는지 스스로 검사하는 단계를 추가했습니다.',
+        fix: '프로젝트를 일시정지해 노출부터 막고, 배포 폴더를 저장소 밖으로 옮겼습니다. 화면을 새로 배포할 때 스크립트가 저장소 파일이 열리는지 검사합니다.',
     },
     {
         title: '배포했는데 화면이 그대로',
         problem: '서버에는 새 CSS 가 있는데 브라우저는 예전 모습을 보여 줬습니다.',
         cause: 'nginx 가 index.html 에 캐시 규칙을 주지 않아 브라우저가 예전 index.html 을 재사용했습니다.',
-        fix: 'index.html 은 Cache-Control: no-cache, 해시가 붙은 js·css 는 30일 캐시로 나눴습니다.',
-    },
-    {
-        title: '큰 화면에서 양옆이 빔',
-        problem: '고해상도 노트북에서 내용이 화면의 69% 만 차지했습니다.',
-        cause: '내용 폭 상한(1760px)이 브라우저 기준 2560px 화면에서 걸렸습니다. (1760 ÷ 2560 = 69%)',
-        fix: '상한을 없애고 2000px 이상에서는 글자·메뉴바를 함께 키웠습니다.',
+        fix: 'index.html 은 매번 확인하게 하고, 이름에 해시가 붙은 js·css 는 30일 동안 캐시하도록 나눴습니다.',
     },
 ]
 
@@ -91,7 +116,7 @@ function AboutPage() {
 
     useEffect(() => {
         const controller = new AbortController()
-        fetch('/api/project-updates', { signal: controller.signal })
+        sendRequest('/api/project-updates', { signal: controller.signal })
             .then(response => response.ok ? response.json() : [])
             .then(setProjectUpdates)
             .catch(() => {})
@@ -117,7 +142,7 @@ function AboutPage() {
                 </div>
                 {!loggedIn && (
                     <p className="about-note">
-                        체험 계정은 일반 회원 권한입니다. 글 쓰기·수정·삭제를 해 볼 수 있고, 관리자 기능은 아래 설명으로 소개합니다.
+                        체험 계정은 여러 사람이 함께 씁니다. 글과 노트를 써 볼 수 있고, 회원 일정과 관리자 기능은 화면 예시와 설명으로 소개합니다.
                     </p>
                 )}
             </section>
@@ -165,6 +190,23 @@ function AboutPage() {
                 </div>
             </section>
 
+            {/* 5. 문제 해결 */}
+            <section className="about-section">
+                <h2>문제 해결 기록</h2>
+                <div className="trouble-list">
+                    {TROUBLES.map((t) => (
+                        <details key={t.title} className="trouble">
+                            <summary>{t.title}</summary>
+                            <dl>
+                                <dt>증상</dt><dd>{t.problem}</dd>
+                                <dt>원인</dt><dd>{t.cause}</dd>
+                                <dt>해결</dt><dd>{t.fix}</dd>
+                            </dl>
+                        </details>
+                    ))}
+                </div>
+            </section>
+
             <section className="about-section">
                 <h2>최근 개발 기록</h2>
                 <p className="about-section-lead">관리자 학습 노트에서 공개 요약으로 선택한 작업을 모았습니다.</p>
@@ -182,12 +224,12 @@ function AboutPage() {
                 </div>
             </section>
 
-            {/* 5. 운영 */}
+            {/* 6. 운영 */}
             <section className="about-section">
                 <h2>회사 서버 방식의 배포 순서</h2>
                 <p className="about-section-lead">
                     API 는 systemd 서비스로 돌고(죽으면 자동 재시작), DB 는 매일 03:00 에 백업해 14일 보관합니다.
-                    배포는 스크립트 한 번으로 아래 순서를 지킵니다.
+                    배포는 아래 순서를 지키며, SQL 다음부터는 스크립트 한 번으로 끝납니다.
                 </p>
                 <ol className="ops">
                     {OPS.map((o, i) => (
@@ -200,23 +242,6 @@ function AboutPage() {
                         </li>
                     ))}
                 </ol>
-            </section>
-
-            {/* 6. 문제 해결 */}
-            <section className="about-section">
-                <h2>문제 해결 기록</h2>
-                <div className="trouble-list">
-                    {TROUBLES.map((t) => (
-                        <details key={t.title} className="trouble">
-                            <summary>{t.title}</summary>
-                            <dl>
-                                <dt>증상</dt><dd>{t.problem}</dd>
-                                <dt>원인</dt><dd>{t.cause}</dd>
-                                <dt>해결</dt><dd>{t.fix}</dd>
-                            </dl>
-                        </details>
-                    ))}
-                </div>
             </section>
         </div>
     )

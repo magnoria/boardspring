@@ -432,7 +432,8 @@ textarea {
   /* 화면 폭에 맞춰 늘어남: 양옆 여백만 화면의 2~3% (상한 없음) */
   width: calc(100% - clamp(24px, 5vw, 128px));
   margin: 0 auto;
-  padding: 32px 0 80px;
+  /* 아래 여백 80px 중 56px 은 .content 가 가짐: 본문 끝에서 메뉴가 위로 밀리지 않게 */
+  padding: 32px 0 24px;
   align-items: start;
 }
 
@@ -440,6 +441,11 @@ textarea {
   /* 스크롤해도 왼쪽에 붙어 있음 */
   position: sticky;
   top: 24px;
+  /* 화면보다 길면 메뉴 안쪽(.sidebar-body)만 따로 스크롤 */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 56px);
+  max-height: calc(100dvh - 56px);
   padding: 22px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -448,7 +454,19 @@ textarea {
   backdrop-filter: blur(8px);
 }
 
+.sidebar-body {
+  min-height: 0;
+  /* 강조된 메뉴의 그림자가 옆에서 잘리지 않게 여백만큼 넓힘 */
+  margin: 0 -12px;
+  padding: 0 12px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 110, 255, 0.5) transparent;
+}
+
 .sidebar-top {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -550,6 +568,7 @@ textarea {
 
 .content {
   min-width: 0;
+  padding-bottom: 56px;
 }
 
 @media (max-width: 768px) {
@@ -561,9 +580,15 @@ textarea {
     padding: 16px 0 56px;
   }
 
+  .content {
+    padding-bottom: 0;
+  }
+
   .sidebar {
     top: 8px;
     z-index: 10;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
     padding: 12px 14px;
     border-radius: var(--radius-md);
   }
