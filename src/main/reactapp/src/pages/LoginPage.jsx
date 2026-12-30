@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, LOGOUT_INCOMPLETE_KEY, logout, saveSession, SESSION_EXPIRED_MESSAGE } from "../api/auth";
+import { takeAfterLogin } from "../utils/afterLogin";
 import DemoLoginButton from '../components/DemoLoginButton'
 
 // 로그아웃 요청은 이 화면이 뜨기 전에도, 뜬 뒤에도 끝날 수 있다.
@@ -56,7 +57,7 @@ function LoginPage(){
             saveSession(data)
 
             sessionStorage.setItem('loginSuccessBanner', 'true')
-            navigate('/')
+            navigate(takeAfterLogin())
             window.location.reload()
         } catch (error) {
             // 틀린 비밀번호, 승인 대기, 잠시 막힘, 서버 연결 실패를 구분할 수 있게 받은 안내를 그대로 보여 준다

@@ -2,7 +2,11 @@
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import Banner from "./Banner";
 import NotificationBell from "./NotificationBell";
+import InstallAppButton from "./InstallAppButton";
+import { PushMenuButton, PushPrompt } from "./PushControl";
 import { initializeTokenRefresh, isDemoAccount, logout } from "../api/auth";
+import { recheckPush, syncPush, turnOffPush } from "../utils/push";
+import { rememberAfterLogin, takeAfterLogin } from "../utils/afterLogin";
 
 // 화면 전체 틀: 왼쪽 메뉴바(sidebar) + 오른쪽 본문(main)
 //  - PC: 메뉴바가 왼쪽에 고정
@@ -39,9 +43,38 @@ function Layout({ children }){
         }
     }, [navigate])
 
+    // 로그인한 회원이 바뀔 때마다 이 기기의 휴대폰 알림 상태를 맞춘다
+    const userId = localStorage.getItem('userId')
+    useEffect(() => { syncPush() }, [userId])
+    useEffect(() => {
+        const onVisible = () => { if (document.visibilityState === 'visible') recheckPush() }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => document.removeEventListener('visibilitychange', onVisible)
+    }, [])
+
+    // 로그인하지 않은 채 휴대폰 알림을 눌렀으면, 로그인한 뒤 그 화면으로 간다
+    useEffect(() => {
+        if (token || !new URLSearchParams(location.search).has('notification')) return
+        rememberAfterLogin(location.pathname + location.search)
+        navigate('/login', { replace: true })
+    }, [token, location.pathname, location.search, navigate])
+
+    // 휴대폰 알림(서비스 워커)이 보내는 신호: 알림 종 새로 고치기, 누른 알림의 화면으로 이동
+    useEffect(() => {
+        const worker = navigator.serviceWorker
+        const onMessage = ({ data }) => {
+            if (data?.type === 'notifications-changed') window.dispatchEvent(new CustomEvent('boardspring:notifications-changed'))
+            if (data?.type === 'open') navigate(data.target)
+        }
+        worker?.addEventListener('message', onMessage)
+        return () => worker?.removeEventListener('message', onMessage)
+    }, [navigate])
+
     // 서버 응답을 기다리지 않고 바로 이동한다. 서버 처리가 실패하면 LoginPage 가 안내한다
     const handleLogout = () => {
         logout()
+        turnOffPush().catch(() => {})   // 로그아웃한 기기에는 알림이 오지 않게. 실패하면 다음에 열 때 다시 끈다
+        takeAfterLogin()
         navigate('/login')
     }
 
@@ -101,6 +134,8 @@ function Layout({ children }){
 
             <p className="side-title">도구</p>
             <NavLink to="/ocr" className={linkClass}>🔎 사진 글자 추출</NavLink>
+            <InstallAppButton />
+            <PushMenuButton />
 
             {token && <p className="side-title">입실 확인</p>}
             {token && <NavLink to="/me/activity" className={linkClass}>📊 내 활동</NavLink>}
@@ -110,6 +145,7 @@ function Layout({ children }){
               <>
                 <p className="side-title">관리자</p>
                 <NavLink to="/admin/users" className={linkClass}>👥 회원 관리</NavLink>
+                <NavLink to="/admin/notify" className={linkClass}>📣 알림 보내기</NavLink>
                 <NavLink to="/admin/files" className={linkClass}>🗂️ 파일함</NavLink>
                 <NavLink to="/admin/activity" className={linkClass}>📜 활동 기록</NavLink>
                 <NavLink to="/admin/status" className={linkClass}>🩺 서버 상태</NavLink>
@@ -138,6 +174,7 @@ function Layout({ children }){
           <img src="/mascot/wave.webp" alt="" />
           <span><strong>로그인 성공!</strong><small>{userName ? `${userName}님, 반가워요.` : '다시 만나 반가워요.'}</small></span>
         </div>}
+        <PushPrompt />
         {/* 소개 페이지는 자기 머리글이 있으므로 배너 생략 */}
         {location.pathname !== '/about' && <Banner />}
         {children}

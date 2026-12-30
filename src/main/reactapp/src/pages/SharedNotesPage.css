@@ -66,5 +66,20 @@
 .shared-note-comment-form textarea { width: 100%; min-height: 105px; padding: .85rem; border: 1px solid var(--border); border-radius: 11px; background: rgba(255,255,255,.035); color: var(--text-main); font: inherit; resize: vertical; }
 .shared-note-comment-form textarea:focus-visible { outline: 2px solid var(--shared-note-accent); outline-offset: 2px; }
 .shared-note-comment-form button { justify-self: end; }
+.shared-note-moderation { width: 100%; max-width: 850px; justify-self: center; padding: 1rem 1.2rem; border: 1px solid rgba(255,199,102,.32); border-radius: 14px; background: rgba(255,199,102,.05); }
+.shared-note-moderation summary { color: #ffd18a; font-weight: 750; cursor: pointer; }
+.shared-note-moderation form { display: grid; gap: .7rem; }
+.shared-note-moderation form > div { display: flex; flex-wrap: wrap; gap: .6rem; }
+.shared-note-moderation label { color: #ffd18a; font-size: .86rem; font-weight: 750; }
+.shared-note-moderation input { width: 100%; padding: .75rem .85rem; border: 1px solid var(--border); border-radius: 11px; background: rgba(255,255,255,.035); color: var(--text-main); font: inherit; }
+.shared-note-moderation form > p { margin: 0; color: var(--text-muted); font-size: .84rem; line-height: 1.6; }
+.shared-note-moderation ul { display: grid; gap: .7rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.shared-note-moderation li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: 11px; }
+.shared-note-moderation li > div { display: grid; flex: 1 1 220px; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
+.shared-note-moderation li small,.shared-note-moderation li span { color: var(--text-muted); font-size: .82rem; }
+.shared-note-takedown { padding: .65rem 1rem; border: 1px solid rgba(255,199,102,.45); border-radius: 11px; background: rgba(255,199,102,.1); color: #ffd18a; font: inherit; font-size: .84rem; font-weight: 750; cursor: pointer; }
+.shared-note-takedown:hover:not(:disabled) { background: rgba(255,199,102,.18); }
+.shared-note-takedown:disabled { opacity: .6; cursor: default; }
+.shared-note-takedown:focus-visible,.shared-note-moderation input:focus-visible,.shared-note-moderation summary:focus-visible { outline: 2px solid #ffd18a; outline-offset: 2px; }
 @keyframes shared-note-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .shared-note-card { animation: none; transition: none; } }

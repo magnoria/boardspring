@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { changePassword, isDemoAccount } from '../api/auth'
+import { syncPush } from '../utils/push'
 
 const EMPTY = { current: '', next: '', confirm: '' }
 
@@ -43,6 +44,7 @@ export default function PasswordPage() {
         setError('')
         try {
             await changePassword(form.current, form.next)
+            syncPush()   // 서버가 모든 기기의 휴대폰 알림을 끊으므로 지금 기기만 다시 등록한다
             setForm(EMPTY)
             setDone(true)
         } catch (failure) {
@@ -55,7 +57,7 @@ export default function PasswordPage() {
     return (
         <div>
             <h2>비밀번호 변경</h2>
-            <p>바꾸면 다른 기기의 로그인은 최대 1시간 안에 풀립니다.</p>
+            <p>바꾸면 다른 기기의 로그인은 최대 1시간 안에 풀리고, 휴대폰 알림은 바로 끊깁니다.</p>
             <form className="form" onSubmit={submit}>
                 {/* 비밀번호 관리자가 어느 계정인지 알 수 있게 */}
                 <input type="hidden" name="username" autoComplete="username" value={localStorage.getItem('email') ?? ''} readOnly />

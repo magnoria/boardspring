@@ -31,6 +31,10 @@ public class User {
     @Column(name = "refresh_token_expires_at")
     private java.time.Instant refreshTokenExpiresAt;
 
+    // 비밀번호를 바꾼 때. 그 전에 받은 토큰으로는 휴대폰 알림을 등록할 수 없다 (PushService)
+    @Column(name = "password_changed_at")
+    private java.time.Instant passwordChangedAt;
+
     // 역할: 새 회원은 일반 회원(USER). 관리자는 DB 에서 직접 지정 (설명서 12장)
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
@@ -62,6 +66,15 @@ public class User {
 
     public void reject() {
         this.status = UserStatus.REJECTED;
+    }
+
+    public java.time.Instant getPasswordChangedAt() {
+        return passwordChangedAt;
+    }
+
+    public void changePassword(String encoded) {
+        this.password = encoded;
+        this.passwordChangedAt = java.time.Instant.now();
     }
 
     public UserRole getRole() {

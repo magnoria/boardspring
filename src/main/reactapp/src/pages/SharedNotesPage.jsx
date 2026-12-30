@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
 import { learningStatusLabel } from './learningStatus'
 import './SharedNotesPage.css'
@@ -51,7 +51,7 @@ function SharedNotesContent({ id }) {
       <div className="shared-note-content">{detail.body}</div>
       <SharedNoteSaveButton noteId={id} />
       <footer>함께 나누는 공부 기록</footer>
-    </article><SharedNoteComments noteId={id} /></> : <p className="shared-notes-loading">노트를 펼치는 중...</p>}
+    </article>{isAdmin() && <TakeDownForm noteId={id} />}<SharedNoteComments noteId={id} /></> : <p className="shared-notes-loading">노트를 펼치는 중...</p>}
   </div>
 
   const tags = [...new Set(((savedOnly ? savedNotes : notes) || []).flatMap(note => note.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'))
@@ -64,12 +64,73 @@ function SharedNotesContent({ id }) {
       {localStorage.getItem('token') && <button type="button" className="shared-note-saved-filter" aria-pressed={savedOnly} onClick={() => { setSavedOnly(value => !value); setFiltered(null); setTag('') }}>{savedOnly ? '전체 공유 노트 보기' : '🔖 저장한 노트만 보기'}</button>}
       {visible && <span className="shared-notes-total">노트 {visible.length}개</span>}
     </header>
+    {isAdmin() && <BlockedNotes />}
     {!notes || (savedOnly && !savedNotes) ? <p className="shared-notes-loading">노트를 불러오는 중...</p> : filtering && filtered === null ? <p className="shared-notes-loading">노트를 찾는 중...</p> : visible.length ? <div className="shared-notes-grid">{visible.map((note, index) => <Link className="shared-note-card" to={`/shared-notes/${note.id}`} key={note.id} style={{'--note-index': index}}>
       <span className="shared-note-card-topic">{note.topic}</span><span className="learning-status-badge" data-status={note.learningStatus}>{learningStatusLabel(note.learningStatus)}</span><h2>{note.title}</h2><p className="shared-note-excerpt">{excerpt(note.body)}</p>
       <div className="shared-note-card-tags">{note.tags.slice(0, 3).map(tag => <span key={tag}>#{tag}</span>)}</div>
       <footer><span>✍ {note.author}</span><span>노트 펼치기 ↗</span></footer>
     </Link>)}</div> : <div className="shared-notes-empty"><span aria-hidden="true">📖</span><h2>{filtering ? '검색 결과가 없습니다' : savedOnly ? '저장한 공유 노트가 없습니다' : '아직 공유된 노트가 없습니다'}</h2><p>{filtering ? '검색어나 태그를 바꿔 다시 찾아보세요.' : savedOnly ? '공유 노트를 열어 저장해 보세요.' : '회원이 노트를 공유하면 이곳에 모입니다.'}</p></div>}
   </div>
+}
+
+// 메뉴를 보여 줄지 정하는 용도일 뿐, 실제로 막는 것은 서버다
+const isAdmin = () => localStorage.getItem('role') === 'ADMIN'
+
+function TakeDownForm({ noteId }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async event => {
+    event.preventDefault()
+    if (busy || !reason.trim()) return
+    setBusy(true); setError('')
+    try {
+      await apiFetch(`/api/admin/shared-notes/${noteId}/block`, { method: 'PUT', body: JSON.stringify({ reason: reason.trim() }) })
+      navigate('/shared-notes')
+    } catch (e) { setError(e.message); setBusy(false) }
+  }
+
+  return <section className="shared-note-moderation" aria-label="관리자 메뉴">
+    {!open ? <button type="button" className="shared-note-takedown" onClick={() => setOpen(true)}>🛡️ 이 노트 내리기</button>
+      : <form onSubmit={submit}>
+        <label htmlFor="takedown-reason">내리는 이유 (작성자에게 그대로 보입니다)</label>
+        <input id="takedown-reason" autoFocus required maxLength="100" value={reason} onChange={e => setReason(e.target.value)} placeholder="예: 다른 사람의 개인정보가 들어 있습니다" />
+        <p>공유 게시판에서 바로 사라지고 작성자는 다시 공유할 수 없습니다. 노트와 댓글은 지워지지 않으며, 목록에서 다시 허용할 수 있습니다.</p>
+        <div><button type="submit" className="shared-note-takedown" disabled={busy || !reason.trim()}>{busy ? '내리는 중...' : '내리기'}</button><button type="button" className="shared-note-save-button" onClick={() => setOpen(false)} disabled={busy}>취소</button></div>
+      </form>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>
+}
+
+function BlockedNotes() {
+  const [items, setItems] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { apiFetch('/api/admin/shared-notes/blocked').then(setItems).catch(e => setError(e.message)) }, [])
+
+  const allow = async note => {
+    if (busy || !window.confirm(`"${note.title}" 노트를 다시 공유할 수 있게 할까요?\n바로 공개되지는 않고, 작성자가 직접 다시 공유해야 합니다.`)) return
+    setBusy(true); setError('')
+    try {
+      await apiFetch(`/api/admin/shared-notes/${note.id}/block`, { method: 'DELETE' })
+      setItems(now => now.filter(item => item.id !== note.id))
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  if (!items) return error ? <p className="error" role="alert">내린 노트를 불러오지 못했습니다. {error}</p> : null
+  if (!items.length && !error) return null
+  return <details className="shared-note-moderation">
+    <summary>🛡️ 관리자가 내린 노트 {items.length}개</summary>
+    {error && <p className="error" role="alert">{error}</p>}
+    <ul>{items.map(note => <li key={note.id}>
+      <div><strong>{note.title}</strong><small>✍ {note.author} · {new Date(note.blockedAt).toLocaleString('ko-KR')}</small><span>이유: {note.reason}</span></div>
+      <button type="button" className="shared-note-save-button" onClick={() => allow(note)} disabled={busy}>다시 허용</button>
+    </li>)}</ul>
+  </details>
 }
 
 function SharedNoteSaveButton({ noteId }) {
@@ -107,7 +168,7 @@ function SharedNoteComments({ noteId }) {
   const [busy, setBusy] = useState(false)
   const userId = Number(localStorage.getItem('userId'))
   const loggedIn = !!localStorage.getItem('token')
-  const admin = localStorage.getItem('role') === 'ADMIN'
+  const admin = isAdmin()
   const endpoint = `/api/shared-notes/${noteId}/comments`
   useEffect(() => { apiFetch(endpoint).then(setComments).catch(e => setError(e.message)) }, [endpoint, visit])
 

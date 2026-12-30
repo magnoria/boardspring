@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch } from '../api/auth'
 import { describeNotification, timeAgo } from '../utils/notification'
+import { rememberAfterLogin, takeAfterLogin } from '../utils/afterLogin'
 import '../notifications.css'
 
 const POLL_MS = 60 * 1000
@@ -10,7 +11,7 @@ const POLL_MS = 60 * 1000
 //  - 화면을 옮길 때, 탭으로 돌아올 때, 1분마다 읽지 않은 수를 다시 확인한다 (안 보는 탭은 쉼)
 export default function NotificationBell() {
     const navigate = useNavigate()
-    const { pathname } = useLocation()
+    const { pathname, search, hash } = useLocation()
     const [count, setCount] = useState(0)
     const [open, setOpen] = useState(false)
     const [list, setList] = useState({ items: [], page: -1, last: true, loading: false, error: '' })
@@ -29,6 +30,21 @@ export default function NotificationBell() {
     }, [])
 
     useEffect(() => { refreshCount() }, [pathname, refreshCount])
+
+    // 휴대폰 알림을 눌러 들어온 주소(?notification=번호): 그 알림을 읽음으로 바꾸고 주소를 정리한다
+    useEffect(() => {
+        const params = new URLSearchParams(search)
+        const id = params.get('notification')
+        if (id === null) return
+        rememberAfterLogin(pathname + search)   // 확인해 보니 로그인이 만료됐으면 로그인한 뒤 다시 온다
+        params.delete('notification')
+        navigate({ pathname, search: params.toString(), hash }, { replace: true })
+        if (!/^\d+$/.test(id)) return
+        apiFetch(`/api/me/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {}).finally(() => {
+            if (localStorage.getItem('token')) takeAfterLogin()
+            refreshCount()
+        })
+    }, [pathname, search, hash, navigate, refreshCount])
 
     useEffect(() => {
         const check = () => { if (document.visibilityState === 'visible') refreshCount() }

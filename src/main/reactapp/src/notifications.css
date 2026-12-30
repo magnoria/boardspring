@@ -18,6 +18,8 @@
 .bell-panel li button.unread { background: var(--accent-soft); color: var(--text-main); }
 .bell-panel li button:focus-visible { outline-offset: -2px; }
 .bell-panel li b, .bell-panel li small { display: block; overflow-wrap: anywhere; }
+/* 관리자가 보낸 알림은 제목과 내용이 두 줄 */
+.bell-panel li b { white-space: pre-line; }
 .bell-panel li small { color: var(--text-muted); }
 .bell-panel p { margin: 0; padding: 18px 14px; color: var(--text-muted); text-align: center; }
 .bell-panel p[role=alert] { color: var(--danger-text); }

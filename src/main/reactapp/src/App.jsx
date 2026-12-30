@@ -15,6 +15,7 @@ import AdminActivityPage from './pages/AdminActivityPage';
 import AdminStatusPage from './pages/AdminStatusPage';
 import AboutPage from './pages/AboutPage'
 import StudyNotesPage from './pages/StudyNotesPage'
+import AdminNotifyPage from './pages/AdminNotifyPage'
 import PasswordPage from './pages/PasswordPage'
 import MyActivityPage from './pages/MyActivityPage'
 import BookmarksPage from './pages/BookmarksPage'
@@ -45,6 +46,7 @@ function App(){
         <Route path="/admin/files" element={<AdminFilesPage />} />
         <Route path="/admin/activity" element={<AdminActivityPage />} />
         <Route path="/admin/status" element={<AdminStatusPage />} />
+        <Route path="/admin/notify" element={<AdminNotifyPage />} />
         <Route path="/admin/study-notes" element={<StudyNotesPage />} />
         <Route path="/me/activity" element={<MyActivityPage />} />
         <Route path="/me/password" element={<PasswordPage />} />

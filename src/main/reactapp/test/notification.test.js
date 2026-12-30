@@ -7,6 +7,9 @@ test('describes every kind and falls back for an unknown one', () => {
         assert.match(describeNotification({ type, actorName: '민지' }).text, /^민지님이 /)
     }
     assert.equal(describeNotification({ type: 'MEETUP_CANCELED' }).text, '일정이 취소되었습니다.')
+    assert.match(describeNotification({ type: 'SHARED_NOTE_TAKEN_DOWN' }).text, /내렸습니다/)
+    assert.match(describeNotification({ type: 'SHARED_NOTE_ALLOWED' }).text, /다시 공유/)
+    assert.equal(describeNotification({ type: 'ADMIN_MESSAGE' }).icon, '📣')
     assert.equal(describeNotification({ type: 'LATER' }).text, '새 알림이 있습니다.')
 })
 

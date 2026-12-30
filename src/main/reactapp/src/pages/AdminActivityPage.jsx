@@ -22,6 +22,7 @@ const ACTIONS = {
     },
     ADMIN: {
         USER_APPROVE: '회원 승인',
+        NOTIFY_SEND: '알림 보내기',
         USER_REJECT: '회원 거절',
         NOTICE_CREATE: '공지 작성',
         NOTICE_UPDATE: '공지 수정',
@@ -29,6 +30,8 @@ const ACTIONS = {
         POST_DELETE: '남의 글 삭제',
         COMMENT_DELETE: '남의 댓글 삭제',
         MEETUP_DELETE: '남의 일정 삭제',
+        NOTE_TAKE_DOWN: '공유 노트 내리기',
+        NOTE_ALLOW: '노트 공유 다시 허용',
         FILE_UPLOAD: '파일 올리기',
         FILE_DOWNLOAD: '파일 받기',
         FILE_DELETE: '파일 삭제',

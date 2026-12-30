@@ -10,6 +10,7 @@ import com.sb.boardspring.dto.PasswordChangeRequest;
 import com.sb.boardspring.dto.SignupRequest;
 import com.sb.boardspring.dto.SignupResponse;
 import com.sb.boardspring.jwt.JwtUtil;
+import com.sb.boardspring.repository.PushSubscriptionRepository;
 import com.sb.boardspring.repository.UserRepository;
 
 import org.slf4j.Logger;
@@ -43,6 +44,7 @@ public class UserService {
     private final RefreshTokenService refreshTokens;
     private final LoginAttemptLimiter loginAttempts;
     private final NotificationService notifications;
+    private final PushSubscriptionRepository pushDevices;
 
     // 포트폴리오 체험 계정 (DemoAccountInitializer 가 만들어 둠)
     @Value("${demo.enabled:true}")
@@ -53,7 +55,7 @@ public class UserService {
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
                        ActivityLogService activityLog, RefreshTokenService refreshTokens, LoginAttemptLimiter loginAttempts,
-                       NotificationService notifications){
+                       NotificationService notifications, PushSubscriptionRepository pushDevices){
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
@@ -61,6 +63,7 @@ public class UserService {
         this.refreshTokens = refreshTokens;
         this.loginAttempts = loginAttempts;
         this.notifications = notifications;
+        this.pushDevices = pushDevices;
     }
 
     //회원가입
@@ -217,7 +220,8 @@ public class UserService {
         loginAttempts.succeeded(attemptKey, null);
         if (next.equals(current)) throw new IllegalArgumentException("지금과 다른 비밀번호를 입력하세요.");
 
-        user.setPassword(passwordEncoder.encode(next));
+        user.changePassword(passwordEncoder.encode(next));
+        pushDevices.deleteByUser(userId);   // 다른 기기의 휴대폰 알림도 끊는다 (지금 기기는 화면이 다시 등록)
         String role = user.getRole() == null ? UserRole.USER.name() : user.getRole().name();
         RefreshTokenService.Pair pair = refreshTokens.issue(user, role);
         activityLog.record(ActivityLogService.USER, "PASSWORD_CHANGE", userId, "USER", userId, "비밀번호 변경");

@@ -31,11 +31,11 @@ public class MemberNoteController {
                         @Size(max = 12, message = "태그는 12개까지 넣을 수 있습니다.")
             List<@NotBlank(message = "빈 태그는 넣을 수 없습니다.") @Size(max = 40, message = "태그 하나는 40자까지 쓸 수 있습니다.") String> tags,
                         LearningStatus learningStatus) {}
-    public record Summary(Long id, String title, String topic, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus) {
-        static Summary from(MemberNote n) { return new Summary(n.getId(), n.getTitle(), n.getTopic(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus()); }
+    public record Summary(Long id, String title, String topic, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus, String blockReason) {
+        static Summary from(MemberNote n) { return new Summary(n.getId(), n.getTitle(), n.getTopic(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus(), n.getBlockReason()); }
     }
-    public record Detail(Long id, String title, String topic, String body, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus) {
-        static Detail from(MemberNote n) { return new Detail(n.getId(), n.getTitle(), n.getTopic(), n.getBody(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus()); }
+    public record Detail(Long id, String title, String topic, String body, Instant updatedAt, List<String> tags, boolean shared, LearningStatus learningStatus, String blockReason) {
+        static Detail from(MemberNote n) { return new Detail(n.getId(), n.getTitle(), n.getTopic(), n.getBody(), n.getUpdatedAt(), List.copyOf(n.getTags()), n.isShared(), n.getLearningStatus(), n.getBlockReason()); }
     }
 
     @GetMapping @Transactional(readOnly = true)
@@ -74,7 +74,11 @@ public class MemberNoteController {
     }
     @PutMapping("/{id}/sharing") @Transactional
     public ResponseEntity<Detail> share(@PathVariable Long id, @RequestBody Sharing sharing, @AuthenticationPrincipal Long userId) {
-        MemberNote note = mine(id, userId);
+        requireUser(userId);
+        MemberNote note = notes.findLockedById(id).filter(n -> n.getUser().getId().equals(userId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (sharing.shared() && note.isBlocked())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "관리자가 내린 노트라서 공유할 수 없습니다. 이유: " + note.getBlockReason());
         note.setShared(sharing.shared());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Detail.from(note));
     }

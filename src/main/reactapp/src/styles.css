@@ -560,6 +560,40 @@ textarea {
   background: rgba(124, 92, 255, 0.14);
 }
 
+/* 앱 설치 방법 안내 (설치 창을 바로 띄울 수 없는 브라우저) */
+.install-guide {
+  margin: 2px 0 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.88rem;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+/* 앱으로 열었을 때 알림 받기를 권하는 칸 */
+.push-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.push-prompt p { flex: 1 1 260px; margin: 0; }
+.push-actions { display: flex; gap: 8px; }
+.push-result:not(:empty) { flex: 1 1 260px; }
+.push-prompt p[role=alert] { flex-basis: 100%; color: var(--danger-text); }
+
 /* 지금 보고 있는 메뉴 */
 .side-link.active {
   color: #ffffff;
@@ -2430,6 +2464,7 @@ video {
 .member-note-editor textarea { min-height:260px; line-height:1.8; resize:vertical; }
 .member-note-editor input:focus,.member-note-editor textarea:focus { outline:2px solid rgba(145,234,216,.5); outline-offset:1px; }
 .member-note-reading { padding:.8rem; }
+.member-note-blocked { margin:0 0 1rem; padding:.85rem 1rem; border:1px solid rgba(255,199,102,.38); border-radius:11px; background:rgba(255,199,102,.08); color:#ffd18a; line-height:1.7; overflow-wrap:anywhere; }
 .member-note-reading h2 { margin:1rem 0; font-size:clamp(1.5rem,3vw,2rem); }
 .member-note-reading .member-note-body { min-height:180px; line-height:2.1; padding:1rem 0; }
 @media(max-width:800px){.member-notes-grid{grid-template-columns:1fr}.member-notes-hero{align-items:flex-start;flex-direction:column}}
