@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | `01-db-setup.sh` | DB·전용 계정 만들고 비밀값 파일 생성 | 처음 한 번 |
 | `02-server-setup.sh` | 폴더 만들고 서비스·타이머·nginx 설정 설치 | 처음 한 번 / 설정 파일 고쳤을 때 |
-| `build.ps1` | (Windows) jar 와 React dist 빌드 | 배포할 때마다 |
+| `build.ps1` | (Windows) 화면·서버 테스트 → 모두 통과하면 jar 와 React dist 빌드 | 배포할 때마다 |
 | `03-deploy.sh` | 백업 → md5 확인 → API 교체·재시작 → 화면 교체 | 배포할 때마다 |
 | `boardspring-api.service` | Spring 을 서비스로 등록하는 설정 | 02 가 설치 |
 | `boardspring-nginx.conf` | nginx 사이트 설정 | 02 가 설치 |
@@ -1701,3 +1701,14 @@ npx vercel@latest login
 - **배포(2026-12-30):** ① `sql/2026-12-30_shared_note_takedown.sql` ② WSL(백업 `/home/magnoria/deploy-20261230_130719`) ③ Vercel `boardspring-wsl` 순서로 배포했다. 실제 사이트에서 임시 계정 2개로 내리기, 재공유 거절(409), 알림, 다시 허용, 다시 공유를 확인하고 계정과 기록을 지웠다.
 - **한계:** 작성자가 같은 내용을 새 노트로 만들어 공유하는 것은 막지 못한다. 그때는 다시 내려야 한다.
 - 새 파일: `SharedNoteModerationService`, `AdminSharedNoteController`, 시험 `SharedNoteTakedownTests`. 고친 파일: `MemberNote`, `MemberNoteRepository`, `MemberNoteController`, `NotificationType`, `NotificationService`, `SharedNotesPage.jsx`·`.css`, `MemberNotesPage.jsx`, `AdminActivityPage.jsx`, `notification.js`, `styles.css`.
+
+### 69. 배포 전에 테스트 자동 실행 (2026-12-30)
+
+- **왜:** `build.ps1`이 테스트를 건너뛰고(`-x test`) jar를 만들어서, 고장 난 코드도 배포될 수 있었다.
+- **무엇을:** `build.ps1`이 화면 테스트(몇 초) → 서버 테스트(2~4분) → jar → React 빌드 순서로 실행한다. 하나라도 실패하면 멈춘다. `deploy-all.ps1`도 함께 멈추므로 서버와 Vercel은 이전 버전 그대로다.
+- **화면 테스트만 따로:** `src/main/reactapp`에서 `npm test`. 이번에 `package.json`에 명령을 넣었다.
+- **`clean test bootJar`로 합치지 않은 이유:** 시험해 보니 Gradle이 테스트가 끝나기 전에 jar를 만들어, 테스트에 실패해도 jar가 남았다. 그 상태에서 `03-deploy.sh`만 실행하면 올라갈 수 있어 `clean test`와 `bootJar`를 따로 실행한다.
+- **실패하면:** 서버 테스트는 `build/reports/tests/test/index.html`, 화면 테스트는 콘솔의 expected(기대값)와 actual(실제값)을 본다.
+- **확인:** 저장소 복사본과 가짜 배포 단계로 시험했다. ① 화면 테스트를 일부러 틀리게 하면 배포 전에 멈춤 ② 서버 테스트를 틀리게 하면 멈추고 jar도 남지 않음 ③ 모두 통과하면 배포 단계까지 감. 명령을 나눈 뒤의 ②, ③은 서버 테스트 하나만으로 다시 확인했다. 실제 배포로는 아직 실행하지 않았다.
+- **한계:** `03-deploy.sh`나 `vercel-deploy.ps1`만 따로 실행하면 테스트하지 않고 마지막 빌드 결과를 올린다. 테스트는 메모리 DB(H2)를 쓰므로 PostgreSQL에서만 나는 문제는 잡지 못한다.
+- 고친 파일: `build.ps1`, `package.json`.
